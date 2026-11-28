@@ -102,7 +102,12 @@ def transfer_shape_key_direct(operator, source_obj, target_obj, shape_key_name, 
             operator.report({'ERROR'}, f"Surface Deform binding failed: {str(e)}")
             target_obj.modifiers.remove(surface_deform)
             return False
-        
+
+        # The bind operator returns FINISHED also when it cannot bind, and then the new key has no movement.
+        if not surface_deform.is_bound:
+            operator.report({'ERROR'}, f"Surface Deform cannot bind '{target_obj.name}' to '{source_obj.name}'. Try Robust Transfer")
+            return False
+
         # Switch to source mesh to set shape key
         bpy.context.view_layer.objects.active = source_obj
         source_obj.select_set(True)
