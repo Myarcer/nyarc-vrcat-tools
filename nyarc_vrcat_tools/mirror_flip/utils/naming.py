@@ -1,113 +1,92 @@
-# Naming Utilities - SIMPLIFIED VERSION
-# Simple suffix logic only
+# Side names for mirror flip.
+# Finds side markers in bone and object names and writes names for opposite side.
+# No Blender import here, so rules run in plain Python.
 
-import bpy
+import re
 
+# First entry of each pair is side at positive axis end. Avatars face -Y in Blender,
+# so +X is left hand, +Z is up and -Y is front.
+_AXIS_SIDES = {
+    'X': {'letters': ('L', 'R'), 'words': ('Left', 'Right'), 'positive': 'L', 'negative': 'R'},
+    'Y': {'letters': ('F', 'B'), 'words': ('Front', 'Back'), 'positive': 'B', 'negative': 'F'},
+    'Z': {'letters': ('U', 'D'), 'words': ('Up', 'Down'), 'positive': 'U', 'negative': 'D'},
+}
 
-def detect_axis_from_selection():
-    """Detect primary axis from selected objects - SIMPLIFIED"""
-    selected_objects = bpy.context.selected_objects
-    
-    if not selected_objects:
-        return 'X'  # Default fallback
-    
-    # Simple heuristic: check object names for L/R indicators
-    for obj in selected_objects:
-        name_lower = obj.name.lower()
-        if any(indicator in name_lower for indicator in ['.l', '_l', 'left', '.r', '_r', 'right']):
-            return 'X'  # Left/Right detected
-        elif any(indicator in name_lower for indicator in ['.f', '_f', 'front', '.b', '_b', 'back']):
-            return 'Y'  # Front/Back detected
-        elif any(indicator in name_lower for indicator in ['.u', '_u', 'up', '.d', '_d', 'down']):
-            return 'Z'  # Up/Down detected
-    
-    # Default to X-axis if no clear indicators
-    return 'X'
+_SEPARATORS = r"._\- "
+_START = rf"(?:^|(?<=[{_SEPARATORS}]))"
+_END = rf"(?=[{_SEPARATORS}]|$)"
 
 
-def get_opposite_name(name, axis='X'):
-    """Get opposite name using simple suffix logic"""
-    if not name:
-        return name
-    
-    name_lower = name.lower()
-    
-    # Simple word replacement first
+def _build_rule(axis):
+    """Return (compiled pattern, token -> opposite token) for one axis."""
+    sides = _AXIS_SIDES[axis]
+    first, second = sides['letters']
+    upper = f"[{first}{second}]"
+    lower = f"[{first.lower()}{second.lower()}]"
+
+    opposite = {}
+    words = []
+    for word_a, word_b in (sides['words'], sides['words'][::-1]):
+        for form in (str.capitalize, str.lower, str.upper):
+            opposite[form(word_a)] = form(word_b)
+            words.append(form(word_a))
+    for letter_a, letter_b in ((first, second), (second, first)):
+        opposite[letter_a] = letter_b
+        opposite[letter_a.lower()] = letter_b.lower()
+
+    # Side words count when they stand alone or sit on camelCase borders: "LeftArm", "Hair_Left_01",
+    # "mixamorig:LeftArm", "ArmLeft". "Bright" and "Leftover" do not count.
+    word_rule = rf"(?:(?<![A-Za-z])|(?<=[a-z0-9])(?=[A-Z]))(?:{'|'.join(words)})(?![a-z])"
+    # Single letters between separators: "Arm.L", "L_Arm", "Hair_L_01", "Breast_L.001", "l_Ribbon".
+    alone_rule = rf"{_START}(?:{upper}|{lower}){_END}"
+    rules = [word_rule, alone_rule]
+
     if axis == 'X':
-        if 'right' in name_lower:
-            return name.lower().replace('right', 'left').title()
-        elif 'left' in name_lower:
-            return name.lower().replace('left', 'right').title()
-    
-    # Simple suffix logic
-    suffix_maps = {
-        'X': {'.l': '.r', '.r': '.l', '_l': '_r', '_r': '_l'},
-        'Y': {'.f': '.b', '.b': '.f', '_f': '_b', '_b': '_f'},
-        'Z': {'.u': '.d', '.d': '.u', '_u': '_d', '_d': '_u'}
-    }
-    
-    if axis in suffix_maps:
-        for old_suffix, new_suffix in suffix_maps[axis].items():
-            if name_lower.endswith(old_suffix):
-                return name[:-len(old_suffix)] + new_suffix
-    
-    # If no pattern found, just add default suffix
-    default_suffixes = {'X': '.L', 'Y': '.B', 'Z': '.D'}
-    return name + default_suffixes.get(axis, '.L')
+        # Letter rules without separators on both sides are safe only for L and R.
+        # F, B, U and D start too many other name parts ("Hair_B1" is hair variant B).
+        rules += [
+            # Letter, then digit or capitalized word: "Hair_side_L1", "Hips_LPre", "LHand".
+            # "Hair_Root", "Leg_Lower" and "Mesh_LOD" do not count.
+            rf"{_START}{upper}(?=[0-9]|[A-Z][a-z])",
+            # Lower-case letter, then capital letter: "lHand", "rFoot".
+            rf"{_START}{lower}(?=[A-Z])",
+            # Capital letter at end of camelCase part: "EarL", "EarR_2".
+            rf"(?<=[a-z0-9]){upper}{_END}",
+        ]
+        opposite['左'] = '右'
+        opposite['右'] = '左'
+        rules.append("[左右]")
+
+    return re.compile("|".join(rules)), opposite
 
 
-def increment_name(name):
-    """Add incremental suffix if name already exists"""
+_RULES = {axis: _build_rule(axis) for axis in _AXIS_SIDES}
+
+_NUMBER_SUFFIX = re.compile(r"\.\d+$")
+
+
+def flip_side_name(name, axis='X'):
+    """Return name for opposite side, or None when name has no side marker.
+
+    Each side marker changes and keeps its upper or lower case:
+    "Hair_side_L1.001" gives "Hair_side_R1.001", "leftArm" gives "rightArm".
+    """
     if not name:
-        return name
-    
-    base_name = name
-    counter = 1
-    
-    # Try common Blender incremental patterns
-    while bpy.data.objects.get(base_name):
-        base_name = f"{name}.{counter:03d}"
-        counter += 1
-        
-        # Safety limit
-        if counter > 999:
-            break
-    
-    return base_name
+        return None
+    pattern, opposite = _RULES[axis]
+    flipped, count = pattern.subn(lambda match: opposite[match.group(0)], name)
+    return flipped if count else None
 
 
-# Legacy function stubs for compatibility
-def detect_naming_pattern(name, axis='X'):
-    """Legacy function - returns simple pattern info"""
-    if not name:
-        return None, None, axis
-    
-    name_lower = name.lower()
-    
-    # Check for simple suffixes
-    suffix_patterns = {
-        'X': ['.l', '.r', '_l', '_r'],
-        'Y': ['.f', '.b', '_f', '_b'], 
-        'Z': ['.u', '.d', '_u', '_d']
-    }
-    
-    for check_axis, patterns in suffix_patterns.items():
-        for pattern in patterns:
-            if name_lower.endswith(pattern):
-                opposite_pattern = get_opposite_suffix(pattern)
-                return pattern, opposite_pattern, check_axis
-    
-    return None, None, axis
+def add_side_to_name(name, positive_side, axis='X'):
+    """Return name with side marker added, for names that have none.
 
-
-def get_opposite_suffix(suffix):
-    """Get opposite suffix"""
-    opposites = {
-        '.l': '.r', '.r': '.l',
-        '_l': '_r', '_r': '_l',
-        '.f': '.b', '.b': '.f',
-        '_f': '_b', '_b': '_f',
-        '.u': '.d', '.d': '.u',
-        '_u': '_d', '_d': '_u'
-    }
-    return opposites.get(suffix.lower(), suffix)
+    Marker goes before Blender number suffix, so "Ahoge.003" gives "Ahoge.R.003".
+    positive_side is True when named bone or object is at positive axis end.
+    """
+    sides = _AXIS_SIDES[axis]
+    marker = "." + (sides['positive'] if positive_side else sides['negative'])
+    number = _NUMBER_SUFFIX.search(name)
+    if number:
+        return name[:number.start()] + marker + number.group(0)
+    return name + marker

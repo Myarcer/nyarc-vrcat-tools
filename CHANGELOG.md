@@ -10,6 +10,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Mirror Flip
+* feat(mirror-flip): new button "Flip Selected Bones" flips bones without mesh. Select one or more bones in Edit Mode or Pose Mode, then click it. Missing bones on opposite side are made. Existing ones move to exact mirror place. "Include Child Bones" flips whole chains from their root bone. "Overwrite Existing" off makes only missing bones.
+* fix(mirror-flip): "Bones Only" stopped each time with "detect_axis_from_selection() takes 0 positional arguments". Before that error it also applied armature object scale, which damaged cm rigs (object scale 0.01).
+* fix(mirror-flip): side names now flip correctly for more rig styles. Examples: `Breast_L.001`, `Hair_side_L1`, `Ear_L.002_end`, `EarL_2`, `l_Hair_ribbon_1.003`, `Thumb Proximal.L`, `LeftEye`, `J_Bip_L_UpperArm`, `mixamorig:LeftArm`. Before, `Breast_L.001` became `Breast_L.001.L`, `LeftEye` became `Righteye` and `Thumb Proximal.L` became `Thumb Proximal.r`.
+* fix(mirror-flip): names without side get side of their place. Mirror of `Ribbon` on left side is `Ribbon.R`. Before, each new bone and mesh got `.L`, also on right side.
+* fix(mirror-flip): "Flip to Other Side" now uses bones that exist on opposite side. Before, earring on `Ear_L.002` got new bone `Ear_L.002.L` although `Ear_R.002` existed. When rig names both sides differently (`LaceL_A00_L` and `LaceA00_R`), bone at mirror place is used.
+* fix(mirror-flip): mirror plane goes through armature origin. Avatars away from world origin now flip across their own middle. Mesh copy keeps custom normals and shape keys, and gets no negative scale.
+* fix(mirror-flip): new bones keep bone roll, deform flag, inherit scale and bone collections of their source bone. Hidden armatures work.
+* change(mirror-flip): options "Manual Mode", "Manual Direction", "Apply transforms" and "Auto-rename" are removed. Manual mode had no effect on "Flip to Other Side" and failed on "Mesh Only". Flips no longer change object transforms, and names always get correct side.
+
 ### Bug Fixes
 * fix(clean-export): a cm rig (FBX from Unity, object scale 0.01) now arrives in Unity with its armature and meshes at scale 1. Before, Clean FBX always used the CATS scale setting, and Unity got the armature at scale 0.01. Pumkin's Avatar Tools then showed "Armature Scales on the selected Avatars do not match", and Modular Avatar merges went wrong. A metre rig (scale 1.0) exports as before. Other armature scales stop the export with a message to apply the scale.
 * fix(clean-export): bone names stay as they are in the .blend. Before, a vendor bone such as `Breast_L.001` became `Breast_L`, but its child `Breast_L.002` kept its name. Unity setups, outfits and animations then lost those bones. "Open Clean Export in New Blender" also keeps bone and vertex group names now.

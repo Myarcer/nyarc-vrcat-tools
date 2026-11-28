@@ -39,10 +39,10 @@ Shape key transfer system with real-time sync:
 
 One-click mirror system for accessories and bones:
 
-- **Accessory Flip**: Detects and duplicates .L/.R accessories
-- **Bone Chain Mirror**: Analyzes and duplicates bone chains symmetrically
-- **Auto-Detection**: Finds flip candidates automatically with safety checks
-- **Combined**: Flip mesh and bones together in one step
+- **Flip to Other Side**: Makes mirrored copy of each selected mesh. Weights go to bones of opposite side, and missing bones are made.
+- **Flip Selected Bones**: Flips bones without mesh. Select one or more bones in Edit Mode or Pose Mode. Child bones follow.
+- **Side Names**: Reads `.L`, `_L`, `L_`, `Left`, `Hair_side_L1`, `Breast_L.001`, `EarL`, `J_Bip_L_UpperArm` and more. Names without side get `.L` or `.R` from their place.
+- **Uneven Rigs**: When both sides have unrelated names, bone at mirror place is used.
 
 ### Clean FBX Export
 
