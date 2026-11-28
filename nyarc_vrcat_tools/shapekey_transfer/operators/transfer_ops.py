@@ -23,6 +23,7 @@ def transfer_shape_key_direct(operator, source_obj, target_obj, shape_key_name, 
     """
     modifier_name = None
     muted_modifiers = []
+    rested_armatures = []
     original_values = {}
     original_mode = None
     original_active = None
@@ -69,13 +70,22 @@ def transfer_shape_key_direct(operator, source_obj, target_obj, shape_key_name, 
         for key in shape_keys:
             original_values[key.name] = key.value
             key.value = 0.0
-        
+
+        # Surface Deform writes the posed position into the new key, but shape keys are rest-pose data.
+        # So bind and apply with the armatures of both meshes in rest position.
+        for obj in (source_obj, target_obj):
+            for mod in obj.modifiers:
+                arm = mod.object if mod.type == 'ARMATURE' else None
+                if arm and arm.type == 'ARMATURE' and arm.data.pose_position == 'POSE' and arm.data not in rested_armatures:
+                    arm.data.pose_position = 'REST'
+                    rested_armatures.append(arm.data)
+
         # Update to ensure source is in rest state for binding
         bpy.context.view_layer.update()
 
         # modifier_apply_as_shapekey runs the Surface Deform alone on the original mesh. When a modifier such as
         # Mirror adds vertices, the bind data does not fit that mesh, so the new key has no movement.
-        # Then bind without those modifiers. The Armature modifier stays on, because the source has the same pose.
+        # Then bind without those modifiers. The Armature modifier can stay on, because it is in rest position.
         target_eval = target_obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
         if len(target_eval.data.vertices) != len(target_obj.data.vertices):
             for mod in target_obj.modifiers:
@@ -228,6 +238,8 @@ def transfer_shape_key_direct(operator, source_obj, target_obj, shape_key_name, 
             mod = target_obj.modifiers.get(name)
             if mod:
                 mod.show_viewport = True
+        for arm_data in rested_armatures:
+            arm_data.pose_position = 'POSE'
 
         # Restore original context completely
         try:
