@@ -20,6 +20,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * fix(mirror-flip): new bones keep bone roll, deform flag, inherit scale and bone collections of their source bone. Hidden armatures work.
 * change(mirror-flip): options "Manual Mode", "Manual Direction", "Apply transforms" and "Auto-rename" are removed. Manual mode had no effect on "Flip to Other Side" and failed on "Mesh Only". Flips no longer change object transforms, and names always get correct side.
 
+### Bone Tools
+* fix(apply-rest): "Apply as Rest (Flattened)" works on Blender 5.x. Before, it stopped with `'Bone' object has no attribute 'select'` after meshes were baked, so avatar deformed two times.
+* fix(bone-transforms): Load Preset, Reset & Stop and Pose History Revert work from Edit Mode, and from Pose Mode on another armature. Before, they stopped with `select_all.poll() failed, context is incorrect`.
+* fix(bone-transforms): Reset & Stop and Revert also reset hidden bones and bones in hidden bone collections.
+* fix(pose-history): "Disable & Delete" removes stored history. Before, it reported "no stored data found" and kept all entries.
+* fix(pose-history): panel shows "Pose history detected, refreshing..." again when stored history exists and entries do not load.
+* fix(apply-rest): options popup no longer puts you into Object Mode on each redraw.
+* fix(clean-export): removed "Return to Original Scene" button. Its operator did not exist, so button did nothing.
+
+### Shape Key Transfer
+* fix(shapekey-transfer): target with Mirror modifier gets correct shape key. Before, new key had no movement.
+* fix(shapekey-transfer): pose of rig, Displace or Shrinkwrap offsets, and target keys that are on no longer go into new shape key.
+* fix(shapekey-transfer): failed Surface Deform bind gives error message. Before, transfer reported success and wrote empty key.
+* fix(shapekey-transfer): Override keeps old key when transfer fails.
+* fix(shapekey-transfer): clear message for objects in excluded collections. Batch transfer skips such targets and continues with others.
+* fix(shapekey-transfer): pre-processing leaves no orphan mesh.
+* fix(live-sync): "Toggle Live Sync" no longer removes sync handler, so panel checkbox continues to work.
+* fix(robust-transfer): Robust Transfer reads target mesh without modifiers. Before, Mirror modifier caused crash and posed rig found no matches.
+* fix(robust-transfer): Robust Transfer uses "Relative To" key and vertex group of source key.
+
 ### Bug Fixes
 * fix(clean-export): a cm rig (FBX from Unity, object scale 0.01) now arrives in Unity with its armature and meshes at scale 1. Before, Clean FBX always used the CATS scale setting, and Unity got the armature at scale 0.01. Pumkin's Avatar Tools then showed "Armature Scales on the selected Avatars do not match", and Modular Avatar merges went wrong. A metre rig (scale 1.0) exports as before. Other armature scales stop the export with a message to apply the scale.
 * fix(clean-export): bone names stay as they are in the .blend. Before, a vendor bone such as `Breast_L.001` became `Breast_L`, but its child `Breast_L.002` kept its name. Unity setups, outfits and animations then lost those bones. "Open Clean Export in New Blender" also keeps bone and vertex group names now.
