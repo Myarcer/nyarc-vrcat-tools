@@ -165,9 +165,3 @@ def draw_ui(layout, context):
     else:
         layout.separator(factor=0.5)
         layout.label(text="Select an armature above to preview.", icon='INFO')
-
-    # Return button (always visible if there are multiple scenes)
-    if len(bpy.data.scenes) > 1:
-        layout.separator(factor=0.5)
-        row = layout.row()
-        row.operator("export.return_to_original_scene", text="Return to Original Scene", icon='LOOP_BACK')
