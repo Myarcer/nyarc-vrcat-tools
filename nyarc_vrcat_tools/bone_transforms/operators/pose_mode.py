@@ -3,6 +3,7 @@
 
 import bpy
 from bpy.types import Operator
+from mathutils import Matrix
 
 
 def _find_layer_collections_for_object(view_layer, obj):
@@ -212,6 +213,9 @@ class ARMATURE_OT_reset_and_stop_pose_mode(Operator):
             # Ensure we're in pose mode with the correct armature
             if context.mode != 'POSE' or context.object != armature:
                 _ensure_armature_visible_and_selectable(context, armature)
+                # object.select_all fails in Edit and Pose mode, so leave them first.
+                if context.mode != 'OBJECT':
+                    bpy.ops.object.mode_set(mode='OBJECT')
                 bpy.ops.object.select_all(action='DESELECT')
                 armature.select_set(True)
                 context.view_layer.objects.active = armature
@@ -223,7 +227,10 @@ class ARMATURE_OT_reset_and_stop_pose_mode(Operator):
             bpy.ops.pose.scale_clear()
             bpy.ops.pose.loc_clear()
             bpy.ops.pose.transforms_clear()
-            
+            # select_all skips hidden bones and bones in hidden bone collections, so clear those directly.
+            for pose_bone in armature.pose.bones:
+                pose_bone.matrix_basis = Matrix.Identity(4)
+
             # Now stop pose mode (which will also set to REST position)
             # Switch back to object mode
             bpy.ops.object.mode_set(mode='OBJECT')

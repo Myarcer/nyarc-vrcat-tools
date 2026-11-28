@@ -57,6 +57,9 @@ def load_bone_transforms_internal(context, armature, preset_data, operator_self)
     try:
         # Ensure we're in pose mode with the target armature
         if context.mode != 'POSE' or context.object != armature:
+            # object.select_all fails in Edit and Pose mode, so leave them first.
+            if context.mode != 'OBJECT':
+                bpy.ops.object.mode_set(mode='OBJECT')
             bpy.ops.object.select_all(action='DESELECT')
             armature.select_set(True)
             context.view_layer.objects.active = armature

@@ -5,7 +5,7 @@ import bpy
 import json
 import time
 from datetime import datetime
-from mathutils import Vector, Quaternion
+from mathutils import Vector, Quaternion, Matrix
 
 # Import shape key metadata system
 from .metadata_storage import VRCATMetadataStorage, get_metadata_manager, has_shape_key_pose_history
@@ -222,14 +222,20 @@ def revert_to_pose_history_entry(context, armature, entry_id):
         
         # Ensure we're in pose mode
         if context.mode != 'POSE' or context.object != armature:
+            # object.select_all fails in Edit and Pose mode, so leave them first.
+            if context.mode != 'OBJECT':
+                bpy.ops.object.mode_set(mode='OBJECT')
             bpy.ops.object.select_all(action='DESELECT')
             armature.select_set(True)
             context.view_layer.objects.active = armature
             bpy.ops.object.mode_set(mode='POSE')
-        
+
         # STEP 1: Clear all current pose transforms to identity
         bpy.ops.pose.select_all(action='SELECT')
         bpy.ops.pose.transforms_clear()
+        # select_all skips hidden bones and bones in hidden bone collections, so clear those directly.
+        for pose_bone in armature.pose.bones:
+            pose_bone.matrix_basis = Matrix.Identity(4)
         
         # Force scene update
         context.view_layer.update()
@@ -340,14 +346,20 @@ def clear_all_pose_transforms(armature):
         
         # Ensure we're in pose mode with correct armature active
         if bpy.context.mode != 'POSE' or bpy.context.object != armature:
+            # object.select_all fails in Edit and Pose mode, so leave them first.
+            if bpy.context.mode != 'OBJECT':
+                bpy.ops.object.mode_set(mode='OBJECT')
             bpy.ops.object.select_all(action='DESELECT')
             armature.select_set(True)
             bpy.context.view_layer.objects.active = armature
             bpy.ops.object.mode_set(mode='POSE')
-        
+
         # Select all pose bones and clear transforms
         bpy.ops.pose.select_all(action='SELECT')
         bpy.ops.pose.transforms_clear()
+        # select_all skips hidden bones and bones in hidden bone collections, so clear those directly.
+        for pose_bone in armature.pose.bones:
+            pose_bone.matrix_basis = Matrix.Identity(4)
         
         # Force scene update
         bpy.context.view_layer.update()
