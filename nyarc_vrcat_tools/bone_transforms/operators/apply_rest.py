@@ -561,11 +561,8 @@ def execute_flattened_apply_rest_pose(context, armature, operator_self=None):
         armature.select_set(True)
         context.view_layer.objects.active = armature
         bpy.ops.object.mode_set(mode='POSE')
-        
-        # Select all pose bones using direct API
-        for pose_bone in armature.pose.bones:
-            pose_bone.bone.select = True
-        
+
+        # With selected=False, armature_apply applies every bone, so bones need no selection.
         bpy.ops.pose.armature_apply(selected=False)
         
         # Clear transforms and set to rest position
