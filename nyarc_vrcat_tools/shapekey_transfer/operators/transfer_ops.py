@@ -284,7 +284,13 @@ class MESH_OT_transfer_shape_key(Operator):
         if not all([source_obj, target_obj, shape_key_name, shape_key_name != "NONE"]):
             self.report({'ERROR'}, "Please select source object, target object (or select in viewport), and shape key")
             return {'CANCELLED'}
-        
+
+        # Surface Deform must select both objects. Blender cannot select an object in an excluded collection.
+        for obj in (source_obj, target_obj):
+            if obj.name not in context.view_layer.objects:
+                self.report({'ERROR'}, f"'{obj.name}' is not in the view layer. Include its collection in the Outliner")
+                return {'CANCELLED'}
+
         # Pre-processing: Create temporary preprocessed source if needed
         working_source, is_temp_source = create_preprocessed_source(
             source_obj, context,
@@ -464,7 +470,20 @@ class MESH_OT_batch_transfer_shape_keys(Operator):
         if not selected_shape_keys:
             self.report({'ERROR'}, "No shape keys selected")
             return {'CANCELLED'}
-        
+
+        # Surface Deform must select each object. Blender cannot select an object in an excluded collection.
+        if not props.shapekey_use_robust_transfer:
+            if source_obj.name not in context.view_layer.objects:
+                self.report({'ERROR'}, f"'{source_obj.name}' is not in the view layer. Include its collection in the Outliner")
+                return {'CANCELLED'}
+            excluded = [t.name for t in target_objects if t.name not in context.view_layer.objects]
+            if excluded:
+                self.report({'WARNING'}, f"Skipped targets that are not in the view layer: {', '.join(excluded)}")
+                target_objects = [t for t in target_objects if t.name not in excluded]
+            if not target_objects:
+                self.report({'ERROR'}, "No target objects in the view layer")
+                return {'CANCELLED'}
+
         # Pre-processing: Create temporary preprocessed source if needed (used for all transfers)
         working_source, is_temp_source = create_preprocessed_source(
             source_obj, context,
