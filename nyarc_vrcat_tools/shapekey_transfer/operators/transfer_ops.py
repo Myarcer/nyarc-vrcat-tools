@@ -25,6 +25,7 @@ def transfer_shape_key_direct(operator, source_obj, target_obj, shape_key_name, 
     muted_modifiers = []
     rested_armatures = []
     original_values = {}
+    target_values = {}
     original_mode = None
     original_active = None
     original_selected = []
@@ -66,6 +67,12 @@ def transfer_shape_key_direct(operator, source_obj, target_obj, shape_key_name, 
         for key in shape_keys:
             original_values[key.name] = key.value
             key.value = 0.0
+
+        # Surface Deform writes the absolute position into the new key, so a target key that is on adds its movement.
+        if target_obj.data.shape_keys:
+            for key in target_obj.data.shape_keys.key_blocks:
+                target_values[key.name] = key.value
+                key.value = 0.0
 
         # Surface Deform writes the posed position into the new key, but shape keys are rest-pose data.
         # So bind and apply with the armatures of both meshes in rest position.
@@ -242,6 +249,11 @@ def transfer_shape_key_direct(operator, source_obj, target_obj, shape_key_name, 
                 mod.show_viewport = True
         for arm_data in rested_armatures:
             arm_data.pose_position = 'POSE'
+        if target_obj.data.shape_keys:
+            for key_name, value in target_values.items():
+                key = target_obj.data.shape_keys.key_blocks.get(key_name)
+                if key:
+                    key.value = value
 
         # Restore original context completely
         try:
