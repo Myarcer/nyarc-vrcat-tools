@@ -9,6 +9,10 @@ import sys
 import os
 from bpy.types import Operator
 
+# The import check runs once when the addon loads, so new deps need a restart.
+# The panel reads this to tell "restart needed" apart from "deps fail to load".
+INSTALLED_THIS_SESSION = False
+
 
 class MESH_OT_install_robust_dependencies(Operator):
     """Install dependencies for Robust Shape Key Transfer"""
@@ -40,10 +44,14 @@ class MESH_OT_install_robust_dependencies(Operator):
                     sys.executable,
                     "-m", "pip", "install",
                     "--target", deps_dir,
+                    # Without --upgrade, pip keeps a package that is already in deps_dir, so a reinstall changes nothing.
+                    "--upgrade",
                     "--no-deps",  # Don't install sub-dependencies (we handle them)
                     package
                 ])
 
+            global INSTALLED_THIS_SESSION
+            INSTALLED_THIS_SESSION = True
             self.report({'INFO'}, "Dependencies installed successfully!")
             self.report({'INFO'}, "Please disable/re-enable addon (or F3 → Reload Scripts) to use Robust Transfer")
 

@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Bug Fixes
 * fix(presets): a preset saved on a cm rig (FBX from Unity, object scale 0.01) no longer moves a metre rig (object scale 1.0) 100 times too far. Example: a 2.6 cm hip drop moved the outfit 2.6 m down. The scale and rotation values were correct before. Only the location values had this problem.
 
+* fix(robust-transfer): Robust Transfer now loads its installed scipy when another addon tried first to load an incompatible scipy. Example: the old Robust Weight Transfer addon with its scipy for Python 3.11. Before, the panel showed "Dependencies installed! Restart Blender" after each restart.
+* fix(robust-transfer): when installed dependencies fail to load, the panel shows the import error and a "Reinstall Dependencies" button. Reinstall now replaces the packages (`pip --upgrade`).
+
 ### Preset Format
 * feat(presets): presets now record `source_world_scale`, the world scale of the source armature. On load, the location values change by the power of ten between the source and target scales. A 5 % fit scale (for example 0.0105) gives no conversion, so the preset acts as before on rigs with the same units.
 * Presets without `source_world_scale` (all presets from v0.2.13 and earlier) load the same as before. To get the conversion, save the preset again, or add `"source_world_scale": 0.01` (cm rig) or `1.0` (metre rig) to the JSON file.

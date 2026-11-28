@@ -1,6 +1,29 @@
 # Blender 5.1 — scipy DLL Loading Issue
 
-## Status: UNSOLVED — ctypes SetDefaultDllDirectories fix UNTESTED but most promising (see below)
+## Status: SOLVED on Blender 5.2.5 (2026-11-28). The cause was not the DLL search.
+
+The same error came back on Blender 5.2.5 LTS (Python 3.13), and the real cause was found:
+
+1. The old SENT Robust Weight Transfer addon adds `robust-weight-transfer\deps` to `sys.path`. That folder holds scipy 1.13.1 for Python 3.11 (`cp311`).
+2. Another addon imports scipy before our addon loads. Python finds the `cp311` scipy, and the import fails.
+3. The failed import leaves submodules such as `scipy._lib` and `scipy.__config__` in `sys.modules`. Only `scipy` itself is removed.
+4. Our addon then imports scipy 1.18.1 from its own `deps`. Its `__init__.py` reuses the orphan `scipy._lib` from the SENT folder, and fails on `_ccallback_c`.
+
+Evidence:
+- In a clean Blender (`--factory-startup`), our deps import correctly, both with and without the `SetDefaultDllDirectories` call.
+- With the user addons, the import fails. `SetDefaultDllDirectories` does not change that result.
+- When the orphan `scipy.*` modules are removed, the import succeeds.
+
+The fix is in `shapekey_transfer/robust/__init__.py`:
+- It moves our `deps` to the front of `sys.path`.
+- It removes `scipy.*` and `robust_laplacian.*` submodules when their parent package is not loaded.
+- It records the import error. The panel shows that error instead of "restart Blender" after a restart that did not help.
+
+Blender 5.1 was not tested again. The DLL analysis below is probably the same misdiagnosis, because SENT was also installed there.
+
+## Original analysis (Blender 5.1)
+
+Status at that time: UNSOLVED. The ctypes `SetDefaultDllDirectories` fix was untested.
 
 ## Summary
 

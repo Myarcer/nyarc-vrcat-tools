@@ -10,9 +10,25 @@ _COLOR_ICON_02 = 'STRIP_COLOR_02' if bpy.app.version >= (4, 4, 0) else 'SEQUENCE
 
 def _draw_deps_install_ui(layout):
     """Draw dependency install or restart UI for robust transfer"""
-    from ..robust import get_missing_dependencies, deps_installed_on_disk
+    from ..robust import get_missing_dependencies, deps_installed_on_disk, get_import_errors
+    from ..robust import installer
 
-    if deps_installed_on_disk():
+    if deps_installed_on_disk() and not installer.INSTALLED_THIS_SESSION:
+        # A restart does not help here, so show the real import error instead of "restart".
+        error_box = layout.box()
+        error_col = error_box.column(align=True)
+        error_col.alert = True
+        error_col.label(text="Dependencies installed, but they fail to load", icon='ERROR')
+        info_col = error_col.column(align=True)
+        info_col.scale_y = 0.7
+        info_col.alert = False
+        for module_name, error_text in get_import_errors().items():
+            info_col.label(text=f"{module_name}: {error_text[:90]}")
+        info_col.label(text="Full error: Window > Toggle System Console", icon='INFO')
+        info_col.label(text="Another addon may load an old scipy (for example, an old Robust Weight Transfer)")
+        error_col.separator()
+        error_col.operator("mesh.install_robust_dependencies", text="Reinstall Dependencies", icon='FILE_REFRESH')
+    elif deps_installed_on_disk():
         # Deps exist on disk but aren't loaded — need restart
         restart_box = layout.box()
         restart_col = restart_box.column(align=True)
