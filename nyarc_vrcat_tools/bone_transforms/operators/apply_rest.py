@@ -656,8 +656,10 @@ class ARMATURE_OT_apply_as_rest_pose(Operator):
         props = getattr(context.scene, 'nyarc_tools_props', None)
         if props and props.bone_armature_object:
             armature = props.bone_armature_object
-            all_none, none_count, total_bones = check_all_bones_inherit_scale_none(armature)
-            full_count = total_bones - none_count
+            # check_all_bones_inherit_scale_none() changes the mode and the active object.
+            # A popup redraw must not do that, so count from the armature data.
+            bones = armature.data.edit_bones if armature.mode == 'EDIT' else armature.data.bones
+            full_count = sum(1 for bone in bones if bone.inherit_scale != 'NONE')
             
             # Title 
             layout.label(text="Apply as Rest Pose Options", icon='ARMATURE_DATA')
