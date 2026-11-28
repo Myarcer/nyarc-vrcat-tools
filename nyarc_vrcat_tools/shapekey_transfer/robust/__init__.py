@@ -41,8 +41,10 @@ if os.path.exists(_rl_dist_info):
           "Delete the deps/ folder and reinstall via the addon button.")
     missing_deps.append("robust_laplacian")
 else:
+    # robust_laplacian can import scipy itself, so all orphans must go before the first import.
     for module_name in DEPENDENCIES:
         _drop_orphan_submodules(module_name)
+    for module_name in DEPENDENCIES:
         try:
             importlib.import_module(module_name)
         except Exception as e:
