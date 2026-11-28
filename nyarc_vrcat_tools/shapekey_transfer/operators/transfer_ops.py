@@ -22,6 +22,7 @@ def transfer_shape_key_direct(operator, source_obj, target_obj, shape_key_name, 
         surface_deform_falloff: Surface Deform falloff distance (0.1-16.0, default: 2.5)
     """
     modifier_name = None
+    muted_modifiers = []
     original_values = {}
     original_mode = None
     original_active = None
@@ -71,7 +72,18 @@ def transfer_shape_key_direct(operator, source_obj, target_obj, shape_key_name, 
         
         # Update to ensure source is in rest state for binding
         bpy.context.view_layer.update()
-        
+
+        # modifier_apply_as_shapekey runs the Surface Deform alone on the original mesh. When a modifier such as
+        # Mirror adds vertices, the bind data does not fit that mesh, so the new key has no movement.
+        # Then bind without those modifiers. The Armature modifier stays on, because the source has the same pose.
+        target_eval = target_obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        if len(target_eval.data.vertices) != len(target_obj.data.vertices):
+            for mod in target_obj.modifiers:
+                if mod.type != 'ARMATURE' and mod.show_viewport:
+                    mod.show_viewport = False
+                    muted_modifiers.append(mod.name)
+            bpy.context.view_layer.update()
+
         # Add Surface Deform modifier to target
         modifier_name = f"SurfaceDeform_{shape_key_name}"
         surface_deform = target_obj.modifiers.new(name=modifier_name, type='SURFACE_DEFORM')
@@ -211,7 +223,12 @@ def transfer_shape_key_direct(operator, source_obj, target_obj, shape_key_name, 
         # Clean up modifier if it still exists
         if modifier_name and modifier_name in target_obj.modifiers:
             target_obj.modifiers.remove(target_obj.modifiers[modifier_name])
-        
+
+        for name in muted_modifiers:
+            mod = target_obj.modifiers.get(name)
+            if mod:
+                mod.show_viewport = True
+
         # Restore original context completely
         try:
             # Ensure we're in object mode first
