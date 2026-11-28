@@ -135,12 +135,17 @@ def mirror_bones(armature_obj, names, axis='X', overwrite=False, whole_chains=Fa
         target.align_roll(reflect_direction @ source.z_axis)
 
     def set_parent(target, source, may_create):
-        parent = source.parent
-        if parent is None:
+        # Parents made here come alone. Their other child bones belong to other meshes.
+        # When parent has no mirror bone and none is made, next bone above with mirror bone
+        # or centre bone becomes parent. Source side parent would pull mirror bone across.
+        parent_name = None
+        for parent in source.parent_recursive:
+            parent_name = resolve(parent, may_create, False, False)
+            if parent_name:
+                break
+        if parent_name is None:
             target.parent = None
             return
-        # Parents made here come alone. Their other child bones belong to other meshes.
-        parent_name = resolve(parent, may_create, False, False) or parent.name
         target.parent = edit_bones[parent_name]
         # Connected bones snap their head to parent tail. Keep connection only when mirrored
         # head is there, or new bone moves away from its mirror place.
