@@ -13,6 +13,8 @@ import os
 from bpy.types import Operator
 from bpy.props import StringProperty
 
+from ..utils.unit_scale import SOURCE_WORLD_SCALE_KEY, armature_world_scale
+
 # Import modularized calculations
 try:
     from ..diff_export.armature_diff import (
@@ -140,7 +142,9 @@ class ARMATURE_OT_export_armature_diff(Operator):
                 'diff_export': True,  # Mark as diff export for metadata
                 'original_armature': original_armature.name,
                 'modified_armature': modified_armature.name,
-                'description': 'Bone differences converted to standard pose transforms (compatible with all loaders)'
+                'description': 'Bone differences converted to standard pose transforms (compatible with all loaders)',
+                # The diff locations are in the units of the original armature.
+                SOURCE_WORLD_SCALE_KEY: armature_world_scale(original_armature)[0],
             }
             
             # Save to file

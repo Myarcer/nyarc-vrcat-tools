@@ -7,6 +7,7 @@ from bpy.props import StringProperty
 import json
 import os
 from mathutils import Vector, Quaternion
+from ..utils.unit_scale import SOURCE_WORLD_SCALE_KEY, armature_world_scale
 
 # Import pose history functions from main __init__.py
 try:
@@ -374,7 +375,9 @@ class ARMATURE_OT_export_pose_history_to_preset(Operator):
                 # Pose-history export computes flattened-equivalent transforms
                 # (cumulative compose + invert, per-bone inherit_scale). Tag it so
                 # the merge tool recognizes it as a valid flattened source.
-                "flattened": True
+                "flattened": True,
+                # The loader reads this to convert locations to the units of the target armature.
+                SOURCE_WORLD_SCALE_KEY: armature_world_scale(armature)[0],
             }
             
             with open(preset_file, 'w') as f:

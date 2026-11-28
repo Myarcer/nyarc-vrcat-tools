@@ -80,6 +80,7 @@ from .bone_transforms.utils.inheritance_flattening import (
     restore_original_inherit_scales,
     get_bones_requiring_flatten_context
 )
+from .bone_transforms.utils.unit_scale import SOURCE_WORLD_SCALE_KEY, armature_world_scale
 
 # Import modularized operators
 try:
@@ -460,7 +461,9 @@ class ARMATURE_OT_save_bone_transforms(Operator):
                 'bone_count': bone_count,
                 'bones': bone_data,
                 'flattened': True,  # Indicate this uses flattened transforms
-                'created_date': bpy.context.scene.frame_current  # Simple timestamp
+                'created_date': bpy.context.scene.frame_current,  # Simple timestamp
+                # The loader reads this to convert locations to the units of the target armature.
+                SOURCE_WORLD_SCALE_KEY: armature_world_scale(armature)[0],
             }
             
             # Save to file (create presets directory if needed)

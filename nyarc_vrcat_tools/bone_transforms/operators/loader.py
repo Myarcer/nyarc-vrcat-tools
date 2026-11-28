@@ -50,6 +50,7 @@ from ..utils.inheritance_flattening import (
     prepare_bones_for_flattened_load,
     restore_original_inherit_scales
 )
+from ..utils.unit_scale import preset_location_factor
 
 def load_bone_transforms_internal(context, armature, preset_data, operator_self):
     """Internal function to load bone transforms - shared by both operators"""
@@ -83,7 +84,13 @@ def load_bone_transforms_internal(context, armature, preset_data, operator_self)
         # Prepare bones for flattened loading (set inherit_scale=NONE)
         original_inherit_scales = prepare_bones_for_flattened_load(armature, target_bones)
         print(f"Preset Load: Prepared {len(target_bones)} bones for flattened loading")
-        
+
+        # A preset from a cm rig needs a location factor of 0.01 on a metre rig.
+        location_factor, unit_message = preset_location_factor(preset_data, armature)
+        if unit_message:
+            operator_self.report({'INFO'}, unit_message)
+            print(f"Preset Load: {unit_message}")
+
         # Apply bone transforms using hybrid matching
         armature_bone_names = [bone.name for bone in armature.pose.bones]
         
@@ -106,7 +113,7 @@ def load_bone_transforms_internal(context, armature, preset_data, operator_self)
                     # Apply standard pose transform method (all presets now use this format)
                     if all(key in transform_data for key in ['location', 'rotation_quaternion', 'scale']):
                         # FILTER OUT IDENTITY TRANSFORMS (no actual changes)
-                        location = transform_data['location']
+                        location = [c * location_factor for c in transform_data['location']]
                         rotation = transform_data['rotation_quaternion'] 
                         scale = transform_data['scale']
                         
@@ -140,7 +147,7 @@ def load_bone_transforms_internal(context, armature, preset_data, operator_self)
                     # Apply standard pose transform method (all presets now use this format)
                     if all(key in transform_data for key in ['location', 'rotation_quaternion', 'scale']):
                         # FILTER OUT IDENTITY TRANSFORMS (no actual changes)
-                        location = transform_data['location']
+                        location = [c * location_factor for c in transform_data['location']]
                         rotation = transform_data['rotation_quaternion'] 
                         scale = transform_data['scale']
                         
@@ -180,7 +187,7 @@ def load_bone_transforms_internal(context, armature, preset_data, operator_self)
                     # Apply standard pose transform method (with identity filtering)
                     if all(key in transform_data for key in ['location', 'rotation_quaternion', 'scale']):
                         # FILTER OUT IDENTITY TRANSFORMS (no actual changes)
-                        location = transform_data['location']
+                        location = [c * location_factor for c in transform_data['location']]
                         rotation = transform_data['rotation_quaternion'] 
                         scale = transform_data['scale']
                         
@@ -267,8 +274,17 @@ def load_bone_transforms_internal(context, armature, preset_data, operator_self)
         
         # Apply precision correction ONLY for diff export presets when checkbox is enabled
         # Normal presets use standard loader even when checkbox is checked
-        if (props.apply_precision_correction and 
-            is_diff_export_preset(preset_data) and 
+        # Precision data holds absolute head positions in source units.
+        # On a rig with other units, the correction would pull each bone to a wrong position.
+        precision_unit_mismatch = (
+            location_factor != 1.0 and
+            is_diff_export_preset(preset_data) and
+            preset_has_precision_data(preset_data)
+        )
+        if props.apply_precision_correction and precision_unit_mismatch:
+            operator_self.report({'WARNING'}, "Precision correction skipped: the preset comes from an armature with other length units")
+        elif (props.apply_precision_correction and
+            is_diff_export_preset(preset_data) and
             preset_has_precision_data(preset_data)):
             try:
                 print("DEBUG: Using precision correction for amateur diff export preset")

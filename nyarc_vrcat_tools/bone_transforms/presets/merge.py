@@ -40,11 +40,12 @@ from .manager import (
     save_preset_to_file,
     get_presets_directory,
 )
+from ..utils.unit_scale import SOURCE_WORLD_SCALE_KEY, unit_factor
 
 
-def _read_step(bone_data):
+def _read_step(bone_data, location_factor=1.0):
     """Pull (loc, rot, scl) out of a preset bone entry, with safe defaults."""
-    loc = Vector(bone_data.get("location", (0.0, 0.0, 0.0)))
+    loc = Vector(bone_data.get("location", (0.0, 0.0, 0.0))) * location_factor
     rot = Quaternion(bone_data.get("rotation_quaternion", (1.0, 0.0, 0.0, 0.0)))
     scl = Vector(bone_data.get("scale", (1.0, 1.0, 1.0)))
     return loc, rot, scl
@@ -381,14 +382,25 @@ class ARMATURE_OT_preset_merge_execute(Operator):
         # Per-bone apply-as-rest composition (NOT a 4x4 matrix product).
         # Bones absent from a preset contribute the identity step for that
         # preset, which mirrors apply-as-rest leaving an untouched bone unchanged.
+        # Sources from a cm rig and a metre rig must share one unit before their locations add up.
+        # The first source with a known scale sets the unit of the merged preset.
+        reference_scale = next(
+            (d[SOURCE_WORLD_SCALE_KEY] for _, d in loaded if SOURCE_WORLD_SCALE_KEY in d),
+            None,
+        )
+        unknown_scale = [n for n, d in loaded if SOURCE_WORLD_SCALE_KEY not in d]
+
         bone_steps = {}        # bone_name -> list of (loc, rot, scl)
         merged_templates = {}  # last-seen aux keys (inherit_scale, etc.)
         per_source_counts = []
         for name, data in loaded:
+            location_factor = 1.0
+            if reference_scale is not None and SOURCE_WORLD_SCALE_KEY in data:
+                location_factor = unit_factor(float(data[SOURCE_WORLD_SCALE_KEY]), float(reference_scale))
             bones = data.get("bones") or {}
             per_source_counts.append((name, len(bones)))
             for bone_name, bone_data in bones.items():
-                bone_steps.setdefault(bone_name, []).append(_read_step(bone_data))
+                bone_steps.setdefault(bone_name, []).append(_read_step(bone_data, location_factor))
                 merged_templates[bone_name] = bone_data
 
         merged_bones = {}
@@ -411,6 +423,8 @@ class ARMATURE_OT_preset_merge_execute(Operator):
                 "order, applying as rest between each."
             ),
         }
+        if reference_scale is not None:
+            merged_preset[SOURCE_WORLD_SCALE_KEY] = reference_scale
 
         try:
             save_preset_to_file(out_name, merged_preset)
@@ -423,6 +437,12 @@ class ARMATURE_OT_preset_merge_execute(Operator):
             {'INFO'},
             f"Saved '{out_name}.json' — {len(merged_bones)} bones merged from: {summary}"
         )
+        if reference_scale is not None and unknown_scale:
+            self.report(
+                {'WARNING'},
+                "No armature scale in: " + ", ".join(unknown_scale)
+                + f". Their locations are used as if saved at scale {float(reference_scale):g}."
+            )
         return {'FINISHED'}
 
 
