@@ -8,6 +8,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
+## v0.3.0 (2026-11-28)
+
+### Bug Fixes
+* fix(presets): a preset saved on a cm rig (FBX from Unity, object scale 0.01) no longer moves a metre rig (object scale 1.0) 100 times too far. Example: a 2.6 cm hip drop moved the outfit 2.6 m down. The scale and rotation values were correct before. Only the location values had this problem.
+
+### Preset Format
+* feat(presets): presets now record `source_world_scale`, the world scale of the source armature. On load, the location values change by the power of ten between the source and target scales. A 5 % fit scale (for example 0.0105) gives no conversion, so the preset acts as before on rigs with the same units.
+* Presets without `source_world_scale` (all presets from v0.2.13 and earlier) load the same as before. To get the conversion, save the preset again, or add `"source_world_scale": 0.01` (cm rig) or `1.0` (metre rig) to the JSON file.
+* Save, pose-history "export as preset", armature diff export and preset merge all write the new key. Merge converts all sources to the units of the first source that has the key, and warns about sources without it.
+* Precision correction is skipped, with a warning, when a diff preset is loaded on an armature with other units. Its absolute head positions are only correct on the source rig.
+* Older addon versions ignore the new key and read new presets the same as before.
+
 ## v0.2.13 (2026-05-31)
 
 ### Bug Fixes
