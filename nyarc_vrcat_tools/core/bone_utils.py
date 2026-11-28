@@ -119,6 +119,17 @@ def bone_exists(armature, bone_name: str, mode='DATA') -> bool:
     return get_bone(armature, bone_name, mode) is not None
 
 
+def _selection_owner(bone):
+    """Return the struct that holds the select flag of this bone.
+
+    Blender 5.0 moved pose-mode selection from Bone to PoseBone, so on 4.x a
+    PoseBone has no select flag and its Bone holds it.
+    """
+    if isinstance(bone, bpy.types.PoseBone) and not hasattr(bone, "select"):
+        return bone.bone
+    return bone
+
+
 def get_selected_bones(armature, mode='EDIT') -> List:
     """
     Get list of selected bones in armature.
@@ -135,7 +146,7 @@ def get_selected_bones(armature, mode='EDIT') -> List:
         return []
 
     try:
-        return [bone for bone in bones if bone.select]
+        return [bone for bone in bones if _selection_owner(bone).select]
     except (AttributeError, TypeError):
         return []
 
@@ -179,11 +190,11 @@ def select_bone(armature, bone_name: str, mode='EDIT', deselect_others=False) ->
     try:
         if deselect_others:
             for bone in bones:
-                bone.select = False
+                _selection_owner(bone).select = False
 
         bone = bones.get(bone_name)
         if bone:
-            bone.select = True
+            _selection_owner(bone).select = True
             return True
 
         return False
@@ -210,7 +221,7 @@ def deselect_all_bones(armature, mode='EDIT') -> bool:
 
     try:
         for bone in bones:
-            bone.select = False
+            _selection_owner(bone).select = False
         return True
 
     except (AttributeError, TypeError) as e:
