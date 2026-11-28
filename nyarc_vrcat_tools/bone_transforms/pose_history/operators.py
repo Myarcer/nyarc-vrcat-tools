@@ -177,14 +177,21 @@ class ARMATURE_OT_disable_and_delete_pose_history(Operator):
             props.pose_history_enabled = False
             
             # Step 2: Delete metadata object and all history data
-            metadata_obj_name = f"{armature.name}_VRCAT_PoseHistory"
-            metadata_obj = bpy.data.objects.get(metadata_obj_name)
-            
-            if metadata_obj:
+            # The storage mesh is named VRCAT_PoseHistory_<random id> and finds its
+            # armature through an Armature modifier, so the armature name alone cannot find it.
+            legacy_name = f"{armature.name}_VRCAT_PoseHistory"
+            metadata_objs = [
+                obj for obj in bpy.data.objects
+                if obj.type == 'MESH' and "VRCAT_PoseHistory" in obj.name and (
+                    obj.name == legacy_name or
+                    any(mod.type == 'ARMATURE' and mod.object == armature for mod in obj.modifiers))
+            ]
+
+            for metadata_obj in metadata_objs:
                 # Remove from collections first
                 for collection in metadata_obj.users_collection:
                     collection.objects.unlink(metadata_obj)
-                
+
                 # Remove mesh data
                 if metadata_obj.data:
                     mesh_data = metadata_obj.data
@@ -192,7 +199,8 @@ class ARMATURE_OT_disable_and_delete_pose_history(Operator):
                     bpy.data.meshes.remove(mesh_data)
                 else:
                     bpy.data.objects.remove(metadata_obj)
-                
+
+            if metadata_objs:
                 self.report({'INFO'}, f"Pose history disabled and all data deleted for '{armature.name}'")
                 print(f"POSE HISTORY: Disabled and deleted all data for armature '{armature.name}'")
             else:
