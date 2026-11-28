@@ -8,7 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
-## Unreleased
+## v0.3.0 (2026-11-28)
+
+### Compatibility
+* Tested on Blender 5.2.5 LTS and Blender 4.2.1 LTS with headless test runs of each tool.
+* fix(apply-rest): "Apply as Rest (Flattened)" was only tool that failed on Blender 5.x and not on 4.2. See Bone Tools.
 
 ### Mirror Flip
 * feat(mirror-flip): new button "Flip Selected Bones" flips bones without mesh. Select one or more bones in Edit Mode or Pose Mode, then click it. Missing bones on opposite side are made. Existing ones move to exact mirror place. "Include Child Bones" flips whole chains from their root bone. "Overwrite Existing" off makes only missing bones.
@@ -45,9 +49,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * fix(clean-export): bone names stay as they are in the .blend. Before, a vendor bone such as `Breast_L.001` became `Breast_L`, but its child `Breast_L.002` kept its name. Unity setups, outfits and animations then lost those bones. "Open Clean Export in New Blender" also keeps bone and vertex group names now.
 * fix(clean-export): the hidden pose history mesh (`VRCAT_PoseHistory_*`) no longer goes into the FBX. It has an Armature modifier on the armature, so the export took it as an avatar mesh.
 
-## v0.3.0 (2026-11-28)
-
-### Bug Fixes
 * fix(presets): a preset saved on a cm rig (FBX from Unity, object scale 0.01) no longer moves a metre rig (object scale 1.0) 100 times too far. Example: a 2.6 cm hip drop moved the outfit 2.6 m down. The scale and rotation values were correct before. Only the location values had this problem.
 
 * fix(robust-transfer): Robust Transfer now loads its installed scipy when another addon tried first to load an incompatible scipy. Example: the old Robust Weight Transfer addon with its scipy for Python 3.11. Before, the panel showed "Dependencies installed! Restart Blender" after each restart.
