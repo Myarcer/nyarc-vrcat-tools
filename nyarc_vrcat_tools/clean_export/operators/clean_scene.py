@@ -1,9 +1,12 @@
 ﻿# Clean Export Scene Operator
 # Writes selected armature + child meshes to a fresh temp .blend file,
-# strips .001/.016-style numeric suffixes from all names,
+# strips .001/.016-style numeric suffixes from object, mesh and material names,
 # then opens that file in a new Blender process.
+# Bone names stay as they are: avatar rigs use names like 'Breast_L.001', and
+# Unity setups, outfits and animations find bones by these names.
 
 import bpy
+import math
 import os
 import sys
 import re
@@ -14,6 +17,28 @@ from bpy_extras.io_utils import ExportHelper
 from bpy.props import StringProperty
 
 from ..utils.name_cleaner import strip_numeric_suffix
+from ...bone_transforms.utils.unit_scale import armature_world_scale
+
+# Pose history keeps its data on a hidden mesh with an Armature modifier.
+# That mesh must not go into the exported avatar.
+POSE_HISTORY_NAME_TAG = "VRCAT_PoseHistory"
+
+
+def _fbx_scale_option(armature_obj):
+    """Return (apply_scale_options, armature_scale) that give Unity an armature at scale 1.
+
+    apply_scale_options is None when no FBX option can give scale 1.
+    """
+    scale, is_uniform = armature_world_scale(armature_obj)
+    if not is_uniform or scale <= 0.0:
+        return None, scale
+    # A cm rig (FBX from Unity, object scale 0.01) needs FBX_SCALE_NONE.
+    # Then the file is in cm and the root scale of 100 cancels the object scale.
+    # A metre rig (object scale 1.0) needs FBX_SCALE_ALL, as CATS uses.
+    # With the wrong option, Unity gets the armature at scale 0.01 or 100.
+    # Only the power of ten counts, so a 5 % fit scale (0.0105) stays in the export.
+    exponent = round(math.log10(scale))
+    return {-2: 'FBX_SCALE_NONE', 0: 'FBX_SCALE_ALL'}.get(exponent), scale
 
 
 def _get_mesh_children_recursive(armature_obj, scene):
@@ -24,6 +49,7 @@ def _get_mesh_children_recursive(armature_obj, scene):
     - meshes that reference the armature via an Armature modifier but are
       not directly parented (common when built outside of 'Parent with
       Armature Deform' workflow)
+    Pose history storage meshes are left out.
     """
     meshes = []
     seen = set()
@@ -32,14 +58,15 @@ def _get_mesh_children_recursive(armature_obj, scene):
         for obj in scene.objects:
             if obj.parent == parent and obj.type == 'MESH' and obj not in seen:
                 seen.add(obj)
-                meshes.append(obj)
+                if POSE_HISTORY_NAME_TAG not in obj.name:
+                    meshes.append(obj)
                 recurse_children(obj)
 
     recurse_children(armature_obj)
 
     # Also pick up meshes linked via Armature modifier (no parent relationship)
     for obj in scene.objects:
-        if obj.type != 'MESH' or obj in seen:
+        if obj.type != 'MESH' or obj in seen or POSE_HISTORY_NAME_TAG in obj.name:
             continue
         for mod in obj.modifiers:
             if mod.type == 'ARMATURE' and mod.object == armature_obj:
@@ -166,32 +193,8 @@ try:
     except Exception as e:
         log(f"shape_keys: ERROR {e}")
 
-    # Vertex groups
-    vg_renamed = 0
-    for obj in bpy.data.objects:
-        if obj.type == "MESH":
-            existing = {vg.name for vg in obj.vertex_groups}
-            for vg in obj.vertex_groups:
-                new_name = pattern.sub("", vg.name)
-                if new_name != vg.name and new_name not in existing:
-                    existing.discard(vg.name)
-                    vg.name = new_name
-                    existing.add(new_name)
-                    vg_renamed += 1
-    log(f"vertex_groups renamed: {vg_renamed}")
-
-    # Bones
-    bone_renamed = 0
-    for arm in bpy.data.armatures:
-        existing = {b.name for b in arm.bones}
-        for bone in arm.bones:
-            new_name = pattern.sub("", bone.name)
-            if new_name != bone.name and new_name not in existing:
-                existing.discard(bone.name)
-                bone.name = new_name
-                existing.add(new_name)
-                bone_renamed += 1
-    log(f"bones renamed: {bone_renamed}")
+    # Bones and vertex groups keep their names. Avatar rigs use names like
+    # 'Breast_L.001', and Unity setups and outfits find bones by these names.
 
     log(f"TOTAL datablock renames: {total_renamed}")
 
@@ -352,12 +355,18 @@ class EXPORT_OT_export_clean_fbx(Operator, ExportHelper):
             self.report({'ERROR'}, "No armature selected.")
             return {'CANCELLED'}
 
+        scale_option, armature_scale = _fbx_scale_option(source_armature)
+        if scale_option is None:
+            self.report(
+                {'ERROR'},
+                f"Armature '{source_armature.name}' has scale {armature_scale:.4g}. "
+                f"Export needs scale 1.0 (metre rig) or 0.01 (cm rig), the same on all axes. "
+                f"Apply the scale (Object > Apply > Scale) and export again.",
+            )
+            return {'CANCELLED'}
+
         meshes = _get_mesh_children_recursive(source_armature, context.scene)
         all_objects = [source_armature] + meshes
-
-        # bone_renames: [(bone, old_name), ...] — bones are per-armature, no global blockers needed.
-        # Blender automatically propagates bone renames to matching vertex groups.
-        bone_renames = []
 
         # datablock_renames: [(item, old_name, blocker_item_or_None, blocker_old_or_None), ...]
         # For global datablocks (objects, meshes, armatures, materials) where a clean-name
@@ -396,22 +405,11 @@ class EXPORT_OT_export_clean_fbx(Operator, ExportHelper):
                     blocker_item.name = blocker_old
 
         try:
-            # 1. Rename bones (Blender auto-renames matching vertex groups)
-            arm_data = source_armature.data
-            bone_names_in_arm = {b.name for b in arm_data.bones}
-            for bone in list(arm_data.bones):
-                clean = strip_numeric_suffix(bone.name)
-                if clean == bone.name or clean in bone_names_in_arm:
-                    continue
-                old = bone.name
-                bone.name = clean
-                if bone.name == clean:
-                    bone_renames.append((bone, old))
-                    bone_names_in_arm.discard(old)
-                    bone_names_in_arm.add(clean)
+            # 1. Bones keep their names. Avatar rigs use names like 'Breast_L.001',
+            #    and Unity setups, outfits and animations find bones by these names.
 
             # 2. Armature data block
-            try_rename_datablock(arm_data, bpy.data.armatures)
+            try_rename_datablock(source_armature.data, bpy.data.armatures)
 
             # 3. Mesh data + materials (deduplicated via processed_ids)
             for obj in meshes:
@@ -470,7 +468,8 @@ class EXPORT_OT_export_clean_fbx(Operator, ExportHelper):
             #            git.disroot.org/Neoneko/Avatar-Toolkit
             # Key CATS-style settings:
             #   bake_anim=False           → no animation bake (avatar export, not anim)
-            #   apply_scale_options='FBX_SCALE_ALL' → CATS default, Unity expects this
+            #   apply_scale_options       → FBX_SCALE_ALL (CATS default) on a metre rig,
+            #                               FBX_SCALE_NONE on a cm rig, see _fbx_scale_option
             #   use_mesh_modifiers=False   → CATS expects modifiers already applied
             #   use_custom_props=False     → CATS doesn't export custom properties
             #   mesh_smooth_type='OFF'     → Unity computes normals itself
@@ -484,7 +483,7 @@ class EXPORT_OT_export_clean_fbx(Operator, ExportHelper):
                 axis_up='Y',
                 global_scale=1.0,
                 apply_unit_scale=True,
-                apply_scale_options='FBX_SCALE_ALL',
+                apply_scale_options=scale_option,
                 object_types={'ARMATURE', 'MESH', 'EMPTY', 'OTHER'},
                 use_mesh_modifiers=False,
                 mesh_smooth_type='OFF',
@@ -513,7 +512,7 @@ class EXPORT_OT_export_clean_fbx(Operator, ExportHelper):
             except Exception:
                 pass
 
-            renamed_count = len(bone_renames) + len(
+            renamed_count = len(
                 [r for r in datablock_renames if not (r[1] or "").startswith("__nyarc_tmp_")]
             )
             self.report(
@@ -544,12 +543,6 @@ class EXPORT_OT_export_clean_fbx(Operator, ExportHelper):
                         blocker_item.name = blocker_old
                     except Exception:
                         pass
-            # Restore bone renames in reverse (auto-reverts vertex groups)
-            for bone, old in reversed(bone_renames):
-                try:
-                    bone.name = old
-                except Exception:
-                    pass
 
             # Restore previous mode (e.g. Edit Mode, Pose Mode)
             if prev_mode is not None:

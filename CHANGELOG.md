@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
+## Unreleased
+
+### Bug Fixes
+* fix(clean-export): a cm rig (FBX from Unity, object scale 0.01) now arrives in Unity with its armature and meshes at scale 1. Before, Clean FBX always used the CATS scale setting, and Unity got the armature at scale 0.01. Pumkin's Avatar Tools then showed "Armature Scales on the selected Avatars do not match", and Modular Avatar merges went wrong. A metre rig (scale 1.0) exports as before. Other armature scales stop the export with a message to apply the scale.
+* fix(clean-export): bone names stay as they are in the .blend. Before, a vendor bone such as `Breast_L.001` became `Breast_L`, but its child `Breast_L.002` kept its name. Unity setups, outfits and animations then lost those bones. "Open Clean Export in New Blender" also keeps bone and vertex group names now.
+* fix(clean-export): the hidden pose history mesh (`VRCAT_PoseHistory_*`) no longer goes into the FBX. It has an Armature modifier on the armature, so the export took it as an avatar mesh.
+
 ## v0.3.0 (2026-11-28)
 
 ### Bug Fixes
