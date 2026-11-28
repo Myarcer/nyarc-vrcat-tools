@@ -5,7 +5,7 @@ import bpy
 
 # Import pose history system
 try:
-    from ..pose_history import get_pose_history_list
+    from ..pose_history import get_pose_history_list, has_shape_key_pose_history
     POSE_HISTORY_AVAILABLE = True
 except ImportError:
     POSE_HISTORY_AVAILABLE = False
@@ -183,10 +183,8 @@ def draw_pose_history_ui(parent_box, context, props):
         
         if not history_entries:
             # Check if metadata object exists but entries aren't loading
-            metadata_obj_name = f"{armature.name}_VRCAT_PoseHistory"
-            metadata_obj = bpy.data.objects.get(metadata_obj_name)
-            
-            if metadata_obj:
+            # History mesh has random name. Its Armature modifier points to armature.
+            if has_shape_key_pose_history(armature):
                 # Metadata exists but entries not loading - likely timing issue
                 timing_row = history_box.row()
                 timing_row.alert = True

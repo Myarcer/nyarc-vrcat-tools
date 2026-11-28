@@ -18,10 +18,10 @@ def draw_ui(layout, context):
     mesh_count = sum(1 for obj in context.selected_objects if obj.type == 'MESH')
     row = col.row(align=True)
     row.scale_y = 1.2
-    op = row.operator("object.flip_mesh_and_bones_combined", text="Flip to Other Side", icon='MOD_MIRROR')
-    op.auto_detect_bones = props.auto_detect_bones
-    op.keep_original_selected = props.keep_original_selected
-    op.mirror_axis = props.mirror_axis
+    mesh_op = row.operator("object.flip_mesh_and_bones_combined", text="Flip to Other Side", icon='MOD_MIRROR')
+    mesh_op.auto_detect_bones = props.auto_detect_bones
+    mesh_op.keep_original_selected = props.keep_original_selected
+    mesh_op.mirror_axis = props.mirror_axis
     if context.mode != 'OBJECT':
         col.label(text="Go to Object Mode to flip meshes", icon='INFO')
     elif mesh_count:
@@ -37,10 +37,10 @@ def draw_ui(layout, context):
     col.label(text="Bones Only", icon='BONE_DATA')
     row = col.row(align=True)
     row.scale_y = 1.2
-    op = row.operator("armature.flip_bones", text="Flip Selected Bones", icon='MOD_MIRROR')
-    op.mirror_axis = props.mirror_axis
-    op.include_children = props.include_children
-    op.overwrite_existing = props.overwrite_existing
+    bone_op = row.operator("armature.flip_bones", text="Flip Selected Bones", icon='MOD_MIRROR')
+    bone_op.mirror_axis = props.mirror_axis
+    bone_op.include_children = props.include_children
+    bone_op.overwrite_existing = props.overwrite_existing
     col.label(text=_bone_selection_text(context), icon='INFO')
     col.prop(props, "include_children")
     col.prop(props, "overwrite_existing")
