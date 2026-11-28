@@ -57,11 +57,7 @@ def transfer_shape_key_direct(operator, source_obj, target_obj, shape_key_name, 
             if skip_existing:
                 operator.report({'INFO'}, f"Skipping '{shape_key_name}' - already exists on '{target_obj.name}'")
                 return "SKIPPED"
-            elif override_existing:
-                # Remove existing shape key
-                target_shape_key = target_obj.data.shape_keys.key_blocks[shape_key_name]
-                target_obj.shape_key_remove(target_shape_key)
-                operator.report({'INFO'}, f"Overriding existing shape key '{shape_key_name}' on '{target_obj.name}'")
+            # With override, the existing key is removed only after the new key exists, so a failed transfer keeps it.
             # If neither skip nor override, continue with normal behavior (create unique name)
         
         shape_keys = source_obj.data.shape_keys.key_blocks
@@ -156,6 +152,12 @@ def transfer_shape_key_direct(operator, source_obj, target_obj, shape_key_name, 
                 if override_existing:
                     # When overriding, use the exact original name
                     final_name = shape_key_name
+                    old_key = target_obj.data.shape_keys.key_blocks.get(shape_key_name)
+                    if old_key:
+                        new_key_name = new_shape_key.name
+                        target_obj.shape_key_remove(old_key)
+                        operator.report({'INFO'}, f"Overriding existing shape key '{shape_key_name}' on '{target_obj.name}'")
+                        new_shape_key = target_obj.data.shape_keys.key_blocks[new_key_name]
                     new_shape_key.name = final_name
                 else:
                     # Normal behavior - get unique name if needed
