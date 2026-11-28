@@ -40,9 +40,20 @@ def extract_shape_key_displacements(obj, shape_key_name):
     basis_verts = np.array([v.co for v in basis.data])
     shape_verts = np.array([v.co for v in shape_key.data])
 
-    # Compute local displacements, then rotate/scale into world space.
+    # Blender moves a vertex by (key - relative key) * vertex group weight, so the transfer must use the same delta.
+    relative_verts = np.array([v.co for v in shape_key.relative_key.data])
+    local_displacements = shape_verts - relative_verts
+    vgroup = obj.vertex_groups.get(shape_key.vertex_group) if shape_key.vertex_group else None
+    if vgroup:
+        weights = np.zeros(len(local_displacements))
+        for v in mesh.vertices:
+            for g in v.groups:
+                if g.group == vgroup.index:
+                    weights[v.index] = g.weight
+        local_displacements *= weights[:, None]
+
+    # Rotate/scale the local displacements into world space.
     # Use the 3x3 part of matrix_world (no translation for direction vectors).
-    local_displacements = shape_verts - basis_verts
     world_3x3 = np.array(obj.matrix_world.to_3x3())
     displacements = local_displacements @ world_3x3.T
 
