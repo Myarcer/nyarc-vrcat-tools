@@ -385,17 +385,17 @@ class ARMATURE_OT_preset_merge_execute(Operator):
         # Sources from a cm rig and a metre rig must share one unit before their locations add up.
         # The first source with a known scale sets the unit of the merged preset.
         reference_scale = next(
-            (d[SOURCE_WORLD_SCALE_KEY] for _, d in loaded if SOURCE_WORLD_SCALE_KEY in d),
+            (d[SOURCE_WORLD_SCALE_KEY] for _, d in loaded if d.get(SOURCE_WORLD_SCALE_KEY) is not None),
             None,
         )
-        unknown_scale = [n for n, d in loaded if SOURCE_WORLD_SCALE_KEY not in d]
+        unknown_scale = [n for n, d in loaded if d.get(SOURCE_WORLD_SCALE_KEY) is None]
 
         bone_steps = {}        # bone_name -> list of (loc, rot, scl)
         merged_templates = {}  # last-seen aux keys (inherit_scale, etc.)
         per_source_counts = []
         for name, data in loaded:
             location_factor = 1.0
-            if reference_scale is not None and SOURCE_WORLD_SCALE_KEY in data:
+            if reference_scale is not None and data.get(SOURCE_WORLD_SCALE_KEY) is not None:
                 location_factor = unit_factor(float(data[SOURCE_WORLD_SCALE_KEY]), float(reference_scale))
             bones = data.get("bones") or {}
             per_source_counts.append((name, len(bones)))

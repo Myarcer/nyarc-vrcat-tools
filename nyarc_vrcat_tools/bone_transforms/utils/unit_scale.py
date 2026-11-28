@@ -19,7 +19,7 @@ def armature_world_scale(armature):
     values = [abs(scale.x), abs(scale.y), abs(scale.z)]
     mean = sum(values) / 3.0
     if mean <= 0.0:
-        return 1.0, False
+        return 0.0, True
     is_uniform = (max(values) - min(values)) / mean < _UNIFORM_TOLERANCE
     return mean, is_uniform
 
@@ -44,6 +44,9 @@ def preset_location_factor(preset_data, target_armature):
     if source_scale is None:
         # Presets from older versions have no source scale, so they load unchanged.
         return 1.0, None
+
+    if target_scale <= 0.0:
+        return 1.0, f"Armature '{target_armature.name}' has zero scale, preset locations load unchanged"
 
     factor = unit_factor(float(source_scale), target_scale)
     message = None
