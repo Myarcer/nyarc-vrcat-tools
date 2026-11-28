@@ -262,16 +262,12 @@ class MESH_OT_toggle_live_sync(Operator):
         
         # Toggle sync enabled state
         props.shapekey_sync_enabled = not props.shapekey_sync_enabled
-        
+
+        # The handler stays registered and reads the property, because the panel checkbox sets only the property.
+        register_handlers()
         if props.shapekey_sync_enabled:
-            # Add handler if not already present
-            if shape_key_sync_handler not in bpy.app.handlers.depsgraph_update_post:
-                bpy.app.handlers.depsgraph_update_post.append(shape_key_sync_handler)
             self.report({'INFO'}, "Live sync enabled")
         else:
-            # Remove handler
-            if shape_key_sync_handler in bpy.app.handlers.depsgraph_update_post:
-                bpy.app.handlers.depsgraph_update_post.remove(shape_key_sync_handler)
             self.report({'INFO'}, "Live sync disabled")
         
         return {'FINISHED'}
