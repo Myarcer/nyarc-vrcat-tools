@@ -86,16 +86,15 @@ def transfer_shape_key_direct(operator, source_obj, target_obj, shape_key_name, 
         # Update to ensure source is in rest state for binding
         bpy.context.view_layer.update()
 
-        # modifier_apply_as_shapekey runs the Surface Deform alone on the original mesh. When a modifier such as
-        # Mirror adds vertices, the bind data does not fit that mesh, so the new key has no movement.
-        # Then bind without those modifiers. The Armature modifier can stay on, because it is in rest position.
-        target_eval = target_obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
-        if len(target_eval.data.vertices) != len(target_obj.data.vertices):
-            for mod in target_obj.modifiers:
-                if mod.type != 'ARMATURE' and mod.show_viewport:
-                    mod.show_viewport = False
-                    muted_modifiers.append(mod.name)
-            bpy.context.view_layer.update()
+        # modifier_apply_as_shapekey runs the Surface Deform alone on the original mesh, so the bind must see that mesh.
+        # A Mirror modifier adds vertices, so the bind data does not fit and the new key has no movement.
+        # A Displace or Shrinkwrap modifier moves vertices, so its offset goes into the new key.
+        # The Armature modifier can stay on, because it is in rest position.
+        for mod in target_obj.modifiers:
+            if mod.type != 'ARMATURE' and mod.show_viewport:
+                mod.show_viewport = False
+                muted_modifiers.append(mod.name)
+        bpy.context.view_layer.update()
 
         # Add Surface Deform modifier to target
         modifier_name = f"SurfaceDeform_{shape_key_name}"
