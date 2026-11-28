@@ -112,41 +112,16 @@ def cleanup_preprocessed_source(temp_source, context):
     if not temp_source:
         return
 
+    # object.delete leaves the copied mesh and its shape keys in the file, and changes the selection.
+    # Removing the datablocks directly does neither.
     try:
-        # Store current selection/active
-        original_active = context.view_layer.objects.active
-        original_selected = context.selected_objects.copy()
-
-        # Ensure object mode
-        if context.mode != 'OBJECT':
-            bpy.ops.object.mode_set(mode='OBJECT')
-
-        # Deselect all
-        bpy.ops.object.select_all(action='DESELECT')
-
-        # Select and delete the temp object
-        temp_source.select_set(True)
-        context.view_layer.objects.active = temp_source
-        bpy.ops.object.delete()
-
+        temp_mesh = temp_source.data
+        bpy.data.objects.remove(temp_source, do_unlink=True)
+        if temp_mesh.users == 0:
+            bpy.data.meshes.remove(temp_mesh)
         print(f"Cleaned up temporary preprocessed source")
-
-        # Restore selection
-        bpy.ops.object.select_all(action='DESELECT')
-        for obj in original_selected:
-            if obj and obj.name in context.scene.objects:
-                obj.select_set(True)
-
-        if original_active and original_active.name in context.scene.objects:
-            context.view_layer.objects.active = original_active
-
     except Exception as e:
         print(f"Error cleaning up preprocessed source: {e}")
-        # Try direct removal as fallback
-        try:
-            bpy.data.objects.remove(temp_source, do_unlink=True)
-        except:
-            pass
 
 
 def get_classes():
