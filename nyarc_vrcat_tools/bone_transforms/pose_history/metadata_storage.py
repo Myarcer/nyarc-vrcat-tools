@@ -268,15 +268,24 @@ class VRCATMetadataStorage:
         # Return timestamp key first, then pose data keys
         return [timestamp_key] + pose_keys
     
+    @staticmethod
+    def _is_name_key(name):
+        """True for the custom name key V_{ID}_NAME_{name}. Data keys hold the bone count in that place."""
+        parts = name.split("_", 3)
+        return len(parts) >= 3 and parts[0] == "V" and parts[2] == "NAME"
+
     def _parse_shape_key_names(self, shape_key_names):
         """Parse metadata and data from shape key name(s) with enhanced ID validation"""
         if not shape_key_names:
             return None
 
-        # Separate different key types
-        timestamp_keys = [name for name in shape_key_names if "_T_" in name]
-        name_keys = [name for name in shape_key_names if "_NAME_" in name]  # NEW: Custom name override
-        pose_keys = [name for name in shape_key_names if "__P" in name or "_P" in name]
+        # Separate different key types.
+        # Sort out NAME keys first, because a custom name can hold "_P" or "_T_" too.
+        # Default entry name is "Pose", so "V_2_NAME_Pose 2" looked like a data key and the entry was dropped.
+        name_keys = [name for name in shape_key_names if self._is_name_key(name)]
+        data_keys = [name for name in shape_key_names if not self._is_name_key(name)]
+        timestamp_keys = [name for name in data_keys if "_T_" in name]
+        pose_keys = [name for name in data_keys if "__P" in name or "_P" in name]
 
         # Extract custom name override if available (NEW)
         custom_name_override = None
@@ -284,7 +293,7 @@ class VRCATMetadataStorage:
             try:
                 # Format: V_2_NAME_My Custom Pose Name
                 name_key = name_keys[0]
-                custom_name_override = name_key.split("_NAME_")[1]
+                custom_name_override = name_key.split("_NAME_", 1)[1]
                 print(f"PARSE DEBUG: Found custom name override: '{custom_name_override}'")
             except:
                 pass
@@ -466,7 +475,7 @@ class VRCATMetadataStorage:
                     # Check if this is a multi-part entry (P01, P02, etc.) or timestamp vs real duplicate
                     is_multipart = "__P" in shape_key.name or "_P" in shape_key.name
                     is_timestamp = "_T_" in shape_key.name
-                    if is_multipart or is_timestamp:
+                    if is_multipart or is_timestamp or self._is_name_key(shape_key.name):
                         # This is normal - large pose data split across multiple shape keys or timestamp companion
                         pass
                     else:
