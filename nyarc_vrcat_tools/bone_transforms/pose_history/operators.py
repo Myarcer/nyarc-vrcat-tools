@@ -3,7 +3,7 @@
 
 import bpy
 from bpy.types import Operator
-from bpy.props import StringProperty
+from bpy.props import StringProperty, EnumProperty
 import json
 import os
 from mathutils import Vector, Quaternion
@@ -235,153 +235,132 @@ class ARMATURE_OT_disable_and_delete_pose_history(Operator):
         col.label(text="This action cannot be undone!", icon='CANCEL')
 
 
+# Each mode sets which rest the preset starts from and which rest it gives.
+EXPORT_MODES = (
+    ('HISTORICAL_TO_CURRENT', "Historical to Current Rest Pose",
+     "Preset moves a rig in this historical state to the current rest pose"),
+    ('CURRENT_TO_HISTORICAL', "Current Rest Pose to Historical",
+     "Preset moves a rig in the current rest pose back to this historical state, the same as Load"),
+    ('SINGLE_POSE', "Only This Pose",
+     "Preset holds only the pose that this Apply as Rest Pose step applied"),
+)
+EXPORT_MODE_LABELS = {key: label for key, label, _ in EXPORT_MODES}
+EXPORT_NAME_PREFIX = {'HISTORICAL_TO_CURRENT': "From", 'CURRENT_TO_HISTORICAL': "To", 'SINGLE_POSE': "Pose"}
+
+
+def _compose_inverse_transforms(entries, bone_name):
+    """Compose the stored inverse transforms of one bone. The entries must be newest first."""
+    location = Vector((0.0, 0.0, 0.0))
+    rotation = Quaternion((1.0, 0.0, 0.0, 0.0))
+    scale = Vector((1.0, 1.0, 1.0))
+    for entry in entries:
+        bone_data = entry["bones"].get(bone_name)
+        if not bone_data or not all(key in bone_data for key in ('location', 'rotation_quaternion', 'scale')):
+            continue
+        # Same math as Load: add locations, multiply rotations newest first, multiply scales.
+        location += Vector(bone_data['location'])
+        rotation = Quaternion(bone_data['rotation_quaternion']) @ rotation
+        entry_scale = Vector(bone_data['scale'])
+        scale = Vector((scale.x * entry_scale.x, scale.y * entry_scale.y, scale.z * entry_scale.z))
+    return location, rotation, scale
+
+
+def _invert_transforms(location, rotation, scale):
+    return (-location, rotation.inverted(),
+            Vector(tuple(1.0 / s if abs(s) > 0.0001 else 1.0 for s in scale)))
+
+
 class ARMATURE_OT_export_pose_history_to_preset(Operator):
-    """Export a pose history entry as a regular preset for use on other models"""
+    """Save a pose history entry as a regular preset for use on other models"""
     bl_idname = "armature.export_pose_history_to_preset"
-    bl_label = "Save Preset: Historical to Current Rest Pose"
-    bl_description = "Creates a preset that transforms from this historical pose state back to the current rest pose"
+    bl_label = "Save Preset from Pose History"
+    bl_description = "Save this pose history entry as a preset"
     bl_options = {'REGISTER', 'UNDO'}
-    
+
     entry_id: StringProperty(name="Entry ID")
+    direction: EnumProperty(
+        name="Save Preset",
+        description="Save this pose history entry as a preset",
+        items=EXPORT_MODES,
+        default='HISTORICAL_TO_CURRENT'
+    )
     preset_name: StringProperty(
         name="Preset Name",
         description="Name for the exported preset",
         default="History Export"
     )
-    
+
     def execute(self, context):
         props = getattr(context.scene, 'nyarc_tools_props', None)
         if not props or not props.bone_armature_object:
             self.report({'ERROR'}, "Please select an armature first")
             return {'CANCELLED'}
-        
+
         armature = props.bone_armature_object
-        
+
         try:
-            # Get the history entry
             history_data = get_pose_history(armature)
-            target_entry = None
-            
-            for entry in history_data["entries"]:
-                if entry["id"] == self.entry_id:
-                    target_entry = entry
-                    break
-            
-            if not target_entry:
+            sorted_entries = sorted(history_data["entries"], key=lambda x: x["timestamp"])
+            target_index = next((i for i, entry in enumerate(sorted_entries) if entry["id"] == self.entry_id), -1)
+            if target_index == -1:
                 self.report({'ERROR'}, f"History entry {self.entry_id} not found")
                 return {'CANCELLED'}
-            
-            # Use CUMULATIVE LOADING logic like the Load button to get all changes up to this point
-            # Find all entries from target forward (including target)
-            sorted_entries = sorted(history_data["entries"], key=lambda x: x["timestamp"])
-            target_index = -1
-            
-            for i, entry in enumerate(sorted_entries):
-                if entry["id"] == self.entry_id:
-                    target_index = i
-                    break
-            
-            if target_index == -1:
-                self.report({'ERROR'}, "Could not find entry in sorted list")
-                return {'CANCELLED'}
-            
-            entries_to_apply = sorted_entries[target_index:]
-            entries_to_apply.reverse()  # Newest first for cumulative math
-            
-            print(f"PRESET EXPORT: Computing cumulative transforms from {len(entries_to_apply)} entries")
-            
-            # Calculate cumulative transforms for all bones (like the Load button does)
+            target_entry = sorted_entries[target_index]
+
+            if self.direction == 'SINGLE_POSE':
+                # The entry holds the inverse of the one pose that its Apply as Rest Pose step applied.
+                entries_to_apply = [target_entry]
+            else:
+                # Load composes every entry from the target to the newest one, newest first.
+                entries_to_apply = list(reversed(sorted_entries[target_index:]))
+
             all_bone_names = set()
             for entry in entries_to_apply:
                 all_bone_names.update(entry["bones"].keys())
-            
+
+            print(f"PRESET EXPORT: {self.direction} from {len(entries_to_apply)} entries")
+
+            inherit_scale_state = target_entry.get("inherit_scale_state", {})
             preset_data = {}
             bones_converted = 0
             bones_skipped_identity = 0
-            
+
             for bone_name in all_bone_names:
-                # Start with identity transforms
-                cumulative_location = Vector((0.0, 0.0, 0.0))
-                cumulative_rotation = Quaternion((1.0, 0.0, 0.0, 0.0))
-                cumulative_scale = Vector((1.0, 1.0, 1.0))
-                final_inherit_scale = 'FULL'
-                
-                # Apply each entry's inverse transform for this bone (newest first)
-                for entry in entries_to_apply:
-                    if bone_name in entry["bones"]:
-                        bone_data = entry["bones"][bone_name]
-                        
-                        if all(key in bone_data for key in ['location', 'rotation_quaternion', 'scale']):
-                            # Get inverse transforms from this entry
-                            inv_location = Vector(bone_data['location'])
-                            inv_rotation = Quaternion(bone_data['rotation_quaternion'])
-                            inv_scale = Vector(bone_data['scale'])
-                            
-                            # CUMULATIVE MATH (same as Load button):
-                            # Location: Add inverse locations
-                            cumulative_location += inv_location
-                            
-                            # Rotation: Multiply quaternions (newest first)
-                            cumulative_rotation = inv_rotation @ cumulative_rotation
-                            
-                            # Scale: Multiply scales component-wise
-                            cumulative_scale.x *= inv_scale.x
-                            cumulative_scale.y *= inv_scale.y
-                            cumulative_scale.z *= inv_scale.z
-                            
-                            # Use inherit_scale NONE for flattening (same as Apply as Rest Pose)
-                            if entry == target_entry:
-                                # NONE like Apply as Rest Pose, except for a bone that keeps its own mode because of shear.
-                                final_inherit_scale = entry.get("inherit_scale_state", {}).get(bone_name, 'NONE')
-                
-                # Now we have the cumulative inverse transforms
-                # DOUBLE-INVERT to get the final pose transforms:
-                # Location: negate the cumulative inverse
-                final_location = [-cumulative_location.x, -cumulative_location.y, -cumulative_location.z]
-                
-                # Rotation: invert the cumulative inverse quaternion
-                final_rotation = cumulative_rotation.inverted()
-                final_rotation_list = [final_rotation.w, final_rotation.x, final_rotation.y, final_rotation.z]
-                
-                # Scale: divide 1.0 by cumulative inverse scale
-                final_scale = [
-                    1.0 / cumulative_scale.x if abs(cumulative_scale.x) > 0.0001 else 1.0,
-                    1.0 / cumulative_scale.y if abs(cumulative_scale.y) > 0.0001 else 1.0,
-                    1.0 / cumulative_scale.z if abs(cumulative_scale.z) > 0.0001 else 1.0
-                ]
-                
-                # ONLY save bones with non-identity final transforms (optimization)
-                has_location_change = (abs(final_location[0]) > 0.0001 or abs(final_location[1]) > 0.0001 or abs(final_location[2]) > 0.0001)
-                has_rotation_change = not (abs(final_rotation.w - 1.0) < 0.0001 and abs(final_rotation.x) < 0.0001 and abs(final_rotation.y) < 0.0001 and abs(final_rotation.z) < 0.0001)
-                has_scale_change = not (abs(final_scale[0] - 1.0) < 0.0001 and abs(final_scale[1] - 1.0) < 0.0001 and abs(final_scale[2] - 1.0) < 0.0001)
-                
+                location, rotation, scale = _compose_inverse_transforms(entries_to_apply, bone_name)
+                # The composed inverse moves the current rest back to the historical state.
+                # The other two modes need the opposite direction.
+                if self.direction != 'CURRENT_TO_HISTORICAL':
+                    location, rotation, scale = _invert_transforms(location, rotation, scale)
+
+                has_location_change = any(abs(v) > 0.0001 for v in location)
+                has_rotation_change = not (abs(rotation.w - 1.0) < 0.0001 and abs(rotation.x) < 0.0001 and abs(rotation.y) < 0.0001 and abs(rotation.z) < 0.0001)
+                has_scale_change = any(abs(v - 1.0) > 0.0001 for v in scale)
+
                 # A bone that keeps its own inherit_scale needs its entry even with an identity transform.
-                keeps_inherit_scale = bone_name in target_entry.get("inherit_scale_state", {})
+                keeps_inherit_scale = bone_name in inherit_scale_state
                 if has_location_change or has_rotation_change or has_scale_change or keeps_inherit_scale:
-                    # Save as regular preset format
                     preset_data[bone_name] = {
-                        'location': final_location,
-                        'rotation_quaternion': final_rotation_list,
-                        'scale': final_scale,
-                        'inherit_scale': final_inherit_scale
+                        'location': list(location),
+                        'rotation_quaternion': [rotation.w, rotation.x, rotation.y, rotation.z],
+                        'scale': list(scale),
+                        # NONE like Load and Apply as Rest Pose, except for a bone that keeps its own mode because of shear.
+                        'inherit_scale': inherit_scale_state.get(bone_name, 'NONE')
                     }
                     bones_converted += 1
                 else:
                     bones_skipped_identity += 1
-            
+
             print(f"PRESET EXPORT: Saved {bones_converted} bones with changes, skipped {bones_skipped_identity} identity bones")
-            
-            # Save to preset file
+
             presets_dir = os.path.join(bpy.utils.user_resource('SCRIPTS'), 'addons', 'nyarc_tools_presets')
             os.makedirs(presets_dir, exist_ok=True)
-            
             preset_file = os.path.join(presets_dir, f"{self.preset_name}.json")
-            
-            # Add metadata
+
             full_preset_data = {
                 "name": self.preset_name,
                 "created_from": "pose_history",
                 "source_entry": target_entry["name"],
+                "export_mode": self.direction,
                 "bone_count": bones_converted,
                 "bones": preset_data,
                 # Pose-history export computes flattened-equivalent transforms
@@ -391,25 +370,36 @@ class ARMATURE_OT_export_pose_history_to_preset(Operator):
                 # The loader reads this to convert locations to the units of the target armature.
                 SOURCE_WORLD_SCALE_KEY: armature_world_scale(armature)[0],
             }
-            
+
             with open(preset_file, 'w') as f:
                 json.dump(full_preset_data, f, indent=2)
             sync_preset_list(context.scene.nyarc_tools_props)
-            
+
             self.report({'INFO'}, f"Exported history '{target_entry['name']}' as preset '{self.preset_name}' ({bones_converted} bones)")
             print(f"PRESET EXPORT: Converted {bones_converted} bones from history to preset")
             return {'FINISHED'}
-            
+
         except Exception as e:
             self.report({'ERROR'}, f"Failed to export preset: {str(e)}")
             print(f"PRESET EXPORT ERROR: {e}")
             import traceback
             traceback.print_exc()
             return {'CANCELLED'}
-    
+
     def invoke(self, context, event):
-        # Show dialog to enter preset name
-        return context.window_manager.invoke_props_dialog(self)
+        # The menu sets only the entry and the mode, so the default name comes from both.
+        if not self.properties.is_property_set("preset_name"):
+            props = getattr(context.scene, 'nyarc_tools_props', None)
+            armature = props.bone_armature_object if props else None
+            entries = get_pose_history(armature)["entries"] if armature else []
+            entry_name = next((e["name"] for e in entries if e["id"] == self.entry_id), "History")
+            self.preset_name = f"{EXPORT_NAME_PREFIX[self.direction]}_{entry_name.replace(' ', '_')[:15]}"
+        return context.window_manager.invoke_props_dialog(self, width=360)
+
+    def draw(self, context):
+        layout = self.layout
+        layout.label(text=EXPORT_MODE_LABELS[self.direction], icon='EXPORT')
+        layout.prop(self, "preset_name")
 
 
 class ARMATURE_OT_rename_pose_history(Operator):

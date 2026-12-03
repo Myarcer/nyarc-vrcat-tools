@@ -58,7 +58,7 @@ def draw_presets_ui(layout, context, props):
         preset_box.prop(props, "bone_preset_name", text="")
         save_row = preset_box.row()
         save_row.scale_y = 1.2
-        save_row.operator("armature.save_bone_transforms", text="Save Preset", icon='EXPORT')
+        save_row.operator("armature.save_bone_transforms", text="Save Current Pose as Preset", icon='EXPORT')
 
         preset_box.separator()
 

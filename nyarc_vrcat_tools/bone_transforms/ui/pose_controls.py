@@ -254,10 +254,9 @@ def draw_pose_history_ui(parent_box, context, props):
             rename_op.entry_id = entry_id
             rename_op.current_name = name
 
-            # Small export to preset button
-            export_op = entry_row.operator("armature.export_pose_history_to_preset", text="", icon='EXPORT', emboss=True)
+            # Small save preset button. Its menu has one item for each export direction.
+            export_op = entry_row.operator_menu_enum("armature.export_pose_history_to_preset", "direction", text="", icon='EXPORT')
             export_op.entry_id = entry_id
-            export_op.preset_name = f"From_{name.replace(' ', '_')[:15]}"  # Default name from history entry
 
             # Format timestamp nicely
             try:
