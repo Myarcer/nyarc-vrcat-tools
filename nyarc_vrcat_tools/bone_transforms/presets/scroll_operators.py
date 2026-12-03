@@ -3,7 +3,7 @@
 
 import bpy
 from bpy.types import Operator
-from .manager import get_available_presets, open_presets_folder, get_presets_directory
+from .manager import get_available_presets, open_presets_folder, get_presets_directory, sync_preset_list
 
 def validate_scroll_position(props):
     """Ensure scroll position is valid for current preset count"""
@@ -144,15 +144,7 @@ class ARMATURE_OT_refresh_preset_list(Operator):
         if not props:
             return {'CANCELLED'}
 
-        presets = get_available_presets()
-        props.bone_preset_list.clear()
-        for name in presets:
-            item = props.bone_preset_list.add()
-            item.name = name
-
-        if props.bone_preset_active_index >= len(presets):
-            props.bone_preset_active_index = max(0, len(presets) - 1)
-
+        sync_preset_list(props)
         return {'FINISHED'}
 
 
@@ -230,17 +222,11 @@ class ARMATURE_OT_rename_preset(Operator):
         # Refresh the list so the new name shows up
         props = getattr(context.scene, 'nyarc_tools_props', None)
         if props:
-            presets = get_available_presets()
-            props.bone_preset_list.clear()
-            for name in presets:
-                item = props.bone_preset_list.add()
-                item.name = name
+            sync_preset_list(props)
             # Keep selection on the renamed preset
-            try:
-                idx = presets.index(new)
-                props.bone_preset_active_index = idx
-            except ValueError:
-                pass
+            names = [item.name for item in props.bone_preset_list]
+            if new in names:
+                props.bone_preset_active_index = names.index(new)
 
         self.report({'INFO'}, f"Renamed '{self.old_name}' → '{new}'")
         return {'FINISHED'}

@@ -8,6 +8,7 @@ import json
 import os
 from mathutils import Vector, Quaternion
 from ..utils.unit_scale import SOURCE_WORLD_SCALE_KEY, armature_world_scale
+from ..presets.manager import sync_preset_list
 
 # Import pose history functions from main __init__.py
 try:
@@ -390,6 +391,7 @@ class ARMATURE_OT_export_pose_history_to_preset(Operator):
             
             with open(preset_file, 'w') as f:
                 json.dump(full_preset_data, f, indent=2)
+            sync_preset_list(context.scene.nyarc_tools_props)
             
             self.report({'INFO'}, f"Exported history '{target_entry['name']}' as preset '{self.preset_name}' ({bones_converted} bones)")
             print(f"PRESET EXPORT: Converted {bones_converted} bones from history to preset")

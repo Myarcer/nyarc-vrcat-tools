@@ -85,6 +85,9 @@ def register_module():
         except Exception as e:
             print(f"[ERROR] Failed to register preset-merge props: {e}")
 
+    if PRESETS_AVAILABLE:
+        presets_module.start_preset_watch()
+
     # Also register with registry for tracking
     registry = ModuleRegistry.get_instance()
     registry.register_module(MODULE_INFO)
@@ -92,6 +95,9 @@ def register_module():
 def unregister_module():
     """Unregister the bone transforms module"""
     import bpy
+
+    if PRESETS_AVAILABLE:
+        presets_module.stop_preset_watch()
 
     # Unregister scene-level merge properties FIRST (before their PropertyGroup
     # class gets unregistered below).

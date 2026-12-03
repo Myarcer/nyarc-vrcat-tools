@@ -5,7 +5,10 @@ from .manager import (
     get_available_presets,
     save_preset_to_file,
     load_preset_from_file,
-    delete_preset_file
+    delete_preset_file,
+    sync_preset_list,
+    start_preset_watch,
+    stop_preset_watch,
 )
 
 from .ui import draw_presets_ui
@@ -25,6 +28,9 @@ __all__ = [
     'save_preset_to_file',
     'load_preset_from_file',
     'delete_preset_file',
+    'sync_preset_list',
+    'start_preset_watch',
+    'stop_preset_watch',
     'draw_presets_ui',
     'SCROLL_CLASSES',
     'PRESET_UL_CLASSES',

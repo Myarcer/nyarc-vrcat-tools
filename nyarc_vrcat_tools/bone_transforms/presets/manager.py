@@ -67,6 +67,60 @@ def get_available_presets():
     
     return presets
 
+def sync_preset_list(props, names=None):
+    """Make props.bone_preset_list match the preset files on disk. Return True if it changed."""
+    if names is None:
+        names = get_available_presets()
+    if [item.name for item in props.bone_preset_list] == names:
+        return False
+
+    # Keep the selection on the same preset, because a new file moves all other rows down.
+    active = props.bone_preset_active_index
+    selected = None
+    if 0 <= active < len(props.bone_preset_list):
+        selected = props.bone_preset_list[active].name
+
+    props.bone_preset_list.clear()
+    for name in names:
+        props.bone_preset_list.add().name = name
+
+    if selected in names:
+        props.bone_preset_active_index = names.index(selected)
+    else:
+        props.bone_preset_active_index = min(active, max(0, len(names) - 1))
+    return True
+
+WATCH_INTERVAL_SECONDS = 1.0
+
+def _watch_presets_folder():
+    # Files can change outside the addon: Explorer, another Blender, a copied preset.
+    # A timer is the only place that can write the list, because draw code must not change data.
+    try:
+        names = get_available_presets()
+        changed = False
+        for scene in bpy.data.scenes:
+            props = getattr(scene, 'nyarc_tools_props', None)
+            if props is not None and sync_preset_list(props, names):
+                changed = True
+        if changed:
+            for window in bpy.context.window_manager.windows:
+                for area in window.screen.areas:
+                    if area.type == 'VIEW_3D':
+                        area.tag_redraw()
+    except Exception as e:
+        # When the timer function raises, Blender stops the timer. So catch, log and keep watching.
+        print(f"[ERROR] Preset folder watch: {e}")
+    return WATCH_INTERVAL_SECONDS
+
+def start_preset_watch():
+    # Persistent, so the timer also runs after a .blend file loads.
+    if not bpy.app.timers.is_registered(_watch_presets_folder):
+        bpy.app.timers.register(_watch_presets_folder, first_interval=0.1, persistent=True)
+
+def stop_preset_watch():
+    if bpy.app.timers.is_registered(_watch_presets_folder):
+        bpy.app.timers.unregister(_watch_presets_folder)
+
 def save_preset_to_file(preset_name, preset_data):
     """Save preset data to file"""
     presets_dir = get_presets_directory()

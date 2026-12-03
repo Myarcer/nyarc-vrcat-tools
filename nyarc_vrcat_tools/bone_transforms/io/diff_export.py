@@ -14,6 +14,7 @@ from bpy.types import Operator
 from bpy.props import StringProperty
 
 from ..utils.unit_scale import SOURCE_WORLD_SCALE_KEY, armature_world_scale
+from ..presets.manager import sync_preset_list
 
 # Import modularized calculations
 try:
@@ -155,6 +156,7 @@ class ARMATURE_OT_export_armature_diff(Operator):
             
             with open(preset_file, 'w') as f:
                 json.dump(preset_data, f, indent=2)
+            sync_preset_list(context.scene.nyarc_tools_props)
             
             self.report({'INFO'}, f"Exported diff preset '{preset_name}': {bones_with_differences} bones with differences (auto-added _diff suffix)")
             self.report({'INFO'}, f"Transform direction: {original_armature.name} (original) → {modified_armature.name} (modified)")

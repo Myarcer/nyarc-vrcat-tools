@@ -68,10 +68,8 @@ def draw_presets_ui(layout, context, props):
         list_header.operator("armature.refresh_preset_list", text="", icon='FILE_REFRESH')
 
         if not props.bone_preset_list:
-            # List not yet loaded - prompt user to refresh
-            empty_row = preset_box.row()
-            empty_row.label(text="Click \u21ba to load presets from disk", icon='INFO')
-        elif props.bone_preset_list:
+            preset_box.label(text="No presets found - save one first!", icon='INFO')
+        else:
             # Scrollable UIList
             preset_box.template_list(
                 "PRESET_UL_list", "",
@@ -129,8 +127,6 @@ def draw_presets_ui(layout, context, props):
                         warning_row = precision_box.row()
                         warning_row.scale_y = 0.7
                         warning_row.label(text="WIP: Precision correction is broken - feature under development", icon='ERROR')
-        else:
-            preset_box.label(text="No presets found - save one first!", icon='INFO')
 
         # Preset folder management
         preset_box.separator()

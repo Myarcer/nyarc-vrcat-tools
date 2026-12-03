@@ -35,7 +35,7 @@ from bpy.types import Operator, PropertyGroup
 from bpy.props import StringProperty, IntProperty, EnumProperty, CollectionProperty
 
 from .manager import (
-    get_available_presets,
+    sync_preset_list,
     load_preset_from_file,
     save_preset_to_file,
     get_presets_directory,
@@ -145,13 +145,9 @@ class ARMATURE_OT_preset_merge_add(Operator):
         # Sync the preset list from disk (safe here — operator invoke, not draw)
         props = getattr(context.scene, 'nyarc_tools_props', None)
         if props is not None:
-            presets = get_available_presets()
-            props.bone_preset_list.clear()
-            for name in presets:
-                item = props.bone_preset_list.add()
-                item.name = name
-            if self.selected_index >= len(presets):
-                self.selected_index = max(0, len(presets) - 1)
+            sync_preset_list(props)
+            if self.selected_index >= len(props.bone_preset_list):
+                self.selected_index = max(0, len(props.bone_preset_list) - 1)
         return context.window_manager.invoke_props_dialog(self, width=320)
 
     def draw(self, context):
@@ -431,6 +427,10 @@ class ARMATURE_OT_preset_merge_execute(Operator):
         except Exception as e:
             self.report({'ERROR'}, f"Failed to save merged preset: {e}")
             return {'CANCELLED'}
+
+        props = getattr(context.scene, 'nyarc_tools_props', None)
+        if props is not None:
+            sync_preset_list(props)
 
         summary = ", ".join(f"{n}({c})" for n, c in per_source_counts)
         self.report(
