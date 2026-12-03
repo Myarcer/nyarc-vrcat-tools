@@ -313,6 +313,11 @@ def revert_to_pose_history_entry(context, armature, entry_id):
             pose_bone.scale = cumulative_scale
             bones_applied += 1
         
+        # A bone with shear from its parent was saved under its own inherit_scale, so it reverts under that mode.
+        for bone_name, mode in target_entry.get("inherit_scale_state", {}).items():
+            if bone_name in armature.data.bones:
+                armature.data.bones[bone_name].inherit_scale = mode
+
         # DON'T restore inherit_scale settings for pose history - we want to keep inherit_scale=NONE
         # for proper flattened inheritance behavior. This ensures leg bones get the correct
         # flattened scaling instead of reverting to original inherit_scale=FULL settings.
