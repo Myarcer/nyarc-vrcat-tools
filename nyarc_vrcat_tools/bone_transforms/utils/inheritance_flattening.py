@@ -6,284 +6,132 @@
 # visual consistency by flattening inheritance during save and enforcing NONE during load.
 
 import bpy
-from mathutils import Vector, Quaternion
+from mathutils import Vector, Quaternion, Matrix
 
 
-def get_bones_requiring_flatten_context(armature, target_bone_names):
+# The loader skips transforms that are closer than this to identity, so the save does too.
+_IDENTITY_TOLERANCE = 0.0001
+
+# A solved basis that differs from its own loc/rot/scale rebuild by more than this holds shear.
+_SHEAR_TOLERANCE = 1e-5
+
+
+def _convert(bone, matrix, parent_pose, invert):
+    """Convert matrix between the local space and the pose space of bone.
+
+    Blender does the math, so all inherit_scale modes and connected bones behave as in the viewport.
     """
-    Get all bones that need flatten context based on inheritance chain analysis.
-    Only bones in uninterrupted 'FULL' inheritance chains from scaled bones are included.
-    
-    Example inheritance chains:
-    - Hip(scaled) → Leg(FULL) → Foot(FULL) = ALL inherit Hip scaling
-    - Hip(scaled) → Leg(NONE) → Foot(FULL) = Foot does NOT inherit (chain broken)
-    - Hip(scaled) → Leg(FULL) → Knee(NONE) → Foot(FULL) = Foot does NOT inherit (chain broken)
-    
+    if bone.parent is None:
+        return bone.convert_local_to_pose(matrix, bone.matrix_local, invert=invert)
+    return bone.convert_local_to_pose(
+        matrix, bone.matrix_local,
+        parent_matrix=parent_pose, parent_matrix_local=bone.parent.matrix_local,
+        invert=invert)
+
+
+def _has_shear(basis, location, rotation, scale):
+    rebuilt = Matrix.LocRotScale(location, rotation, scale)
+    tolerance = _SHEAR_TOLERANCE * max(1.0, max(abs(s) for s in scale))
+    return any(abs(basis[i][j] - rebuilt[i][j]) > tolerance for i in range(3) for j in range(3))
+
+
+def _is_identity(location, rotation, scale):
+    t = _IDENTITY_TOLERANCE
+    return (all(abs(c) < t for c in location) and abs(rotation.w - 1.0) < t and
+            abs(rotation.x) < t and abs(rotation.y) < t and abs(rotation.z) < t and
+            all(abs(s - 1.0) < t for s in scale))
+
+
+def flatten_bone_transforms_for_save(armature, target_bone_names):
+    """
+    Calculate the pose transforms that rebuild the current pose with inherit_scale=NONE.
+
+    The preset loader sets inherit_scale=NONE on every preset bone and on all of its
+    descendants. So each bone gets the basis that gives its current armature-space pose
+    under NONE. The solve uses the parent pose that the loader rebuilds, so an error
+    cannot grow down a chain.
+
+    A bone under a non-uniformly scaled parent can get shear from its own inherit_scale.
+    A basis cannot hold shear, so that bone keeps its own inherit_scale and its entry
+    has the 'inherit_scale' key. The loader sets that mode on the target bone.
+
+    The armature is not modified and the mode does not change.
+
     Args:
         armature: Blender armature object
-        target_bone_names: Set of bone names that have transforms to save/load
-        
+        target_bone_names: Set of bone names that have pose transforms
+
     Returns:
-        set: All bone names that need inheritance flattening context
-    """
-    all_bones_needed = set(target_bone_names)
-    
-    # Get current inherit_scale settings for analysis
-    inherit_scale_settings = {}
-    original_mode = bpy.context.mode
-    original_active = bpy.context.active_object
-    
-    # Ensure the armature is the active object
-    if bpy.context.active_object != armature:
-        bpy.context.view_layer.objects.active = armature
-        bpy.context.view_layer.update()
-    
-    # Switch to edit mode to read inherit_scale
-    if bpy.context.mode != 'EDIT':
-        bpy.ops.object.mode_set(mode='EDIT')
-    
-    for edit_bone in armature.data.edit_bones:
-        inherit_scale_settings[edit_bone.name] = edit_bone.inherit_scale
-    
-    # Restore original mode
-    if original_mode == 'POSE':
-        bpy.ops.object.mode_set(mode='POSE')
-    elif original_mode == 'OBJECT':
-        bpy.ops.object.mode_set(mode='OBJECT')
-    
-    # Restore original active object
-    if original_active and original_active != armature:
-        bpy.context.view_layer.objects.active = original_active
-    
-    # Analyze inheritance chains from each scaled bone
-    for bone_name in target_bone_names:
-        if bone_name in armature.pose.bones:
-            pose_bone = armature.pose.bones[bone_name]
-            bone_inherit_scale = inherit_scale_settings.get(bone_name, 'FULL')
-            
-            # Check if this bone has scaling (the inheritance source)
-            scale = pose_bone.scale
-            has_scale_change = not (abs(scale.x - 1.0) < 0.0001 and abs(scale.y - 1.0) < 0.0001 and abs(scale.z - 1.0) < 0.0001)
-            
-            # CORRECTED LOGIC: Any bone with scaling can be inherited FROM (regardless of its own inherit_scale)
-            if has_scale_change:
-                print(f"INHERITANCE CHAIN: Analyzing descendants of scaled bone '{bone_name}' (source inherit_scale={bone_inherit_scale})")
-                # Trace all inheritance chains from this scaled bone - children decide if they inherit
-                trace_inheritance_chain(pose_bone, inherit_scale_settings, all_bones_needed)
-    
-    return all_bones_needed
-
-
-def trace_inheritance_chain(parent_bone, inherit_scale_settings, bones_needed, depth=0):
-    """
-    Recursively trace inheritance chains, stopping at bones with inherit_scale=NONE.
-    
-    Args:
-        parent_bone: Current parent bone to trace from
-        inherit_scale_settings: Dict of bone_name -> inherit_scale
-        bones_needed: Set to add bones that need flattening context
-        depth: Current recursion depth for debug output
-    """
-    indent = "  " * depth
-    
-    for child in parent_bone.children:
-        child_inherit_scale = inherit_scale_settings.get(child.name, 'FULL')
-        
-        if child_inherit_scale == 'FULL':
-            # Child inherits from parent - add to flattening context and continue chain
-            bones_needed.add(child.name)
-            print(f"{indent}+ Added '{child.name}' (inherit_scale=FULL, continues chain)")
-            
-            # Continue tracing this inheritance chain
-            trace_inheritance_chain(child, inherit_scale_settings, bones_needed, depth + 1)
-            
-        elif child_inherit_scale == 'NONE':
-            # Child breaks inheritance chain - DON'T add to context and DON'T continue chain
-            print(f"{indent}+ '{child.name}' (inherit_scale=NONE, BREAKS chain - not added)")
-            print(f"{indent}  └─ Chain broken: descendants of '{child.name}' won't inherit scaling")
-            
-        else:
-            # Other inherit_scale modes (e.g., 'ALIGNED') - treat as chain continuation for safety
-            bones_needed.add(child.name)
-            print(f"{indent}+ Added '{child.name}' (inherit_scale={child_inherit_scale}, assumed continuation)")
-            trace_inheritance_chain(child, inherit_scale_settings, bones_needed, depth + 1)
-
-
-def flatten_bone_transforms_for_save(armature, target_bone_names, statistical_bone_names=None):
-    """
-    Calculate flattened bone transforms mathematically without modifying the armature.
-    This computes what the pose transforms would need to be if inherit_scale=NONE
-    to achieve the same visual result.
-    
-    Args:
-        armature: Blender armature object
-        target_bone_names: Set of ALL bone names to capture flattened transforms for
-        statistical_bone_names: Set of bone names that have actual statistical transforms (sources)
-        
-    Returns:
-        dict: Flattened bone transform data {bone_name: {location, rotation, scale}}
+        dict: {bone_name: {location, rotation_quaternion, scale[, inherit_scale]}} for each
+        bone whose flattened transform is not identity
     """
     try:
-        print(f"FLATTEN SAVE: Mathematically flattening inheritance for {len(target_bone_names)} bones")
-        
-        # Ensure armature is active and in POSE mode for matrix calculations
-        # Do NOT save/restore original active object — caller manages context
-        if bpy.context.active_object != armature:
-            bpy.context.view_layer.objects.active = armature
-            bpy.context.view_layer.update()
-        
-        # Start from clean state: go to OBJECT first, then POSE
-        if bpy.context.mode != 'OBJECT':
-            bpy.ops.object.mode_set(mode='OBJECT')
-        bpy.ops.object.mode_set(mode='POSE')
-        
-        # Force scene update to ensure accurate matrices
-        bpy.context.view_layer.update()
-        bpy.context.view_layer.depsgraph.update()
-        
-        # Read current inherit_scale settings first
-        inherit_scale_settings = {}
-        current_mode = bpy.context.mode
-        
-        # Switch to edit mode to read inherit_scale settings
-        # Always go through OBJECT as safe transition point
-        if not current_mode.startswith('EDIT'):
-            try:
-                if current_mode != 'OBJECT':
-                    bpy.ops.object.mode_set(mode='OBJECT')
-                bpy.ops.object.mode_set(mode='EDIT')
-                for edit_bone in armature.data.edit_bones:
-                    inherit_scale_settings[edit_bone.name] = edit_bone.inherit_scale
-                # Return to POSE via OBJECT (safe transition)
-                bpy.ops.object.mode_set(mode='OBJECT')
-                bpy.ops.object.mode_set(mode='POSE')
-            except Exception as e:
-                print(f"FLATTEN SAVE: Could not read inherit_scale settings: {e}")
-                # Fallback - assume all bones inherit scale
-                for bone_name in target_bone_names:
-                    inherit_scale_settings[bone_name] = 'FULL'
-        else:
-            # Already in edit mode
-            for edit_bone in armature.data.edit_bones:
-                inherit_scale_settings[edit_bone.name] = edit_bone.inherit_scale
-        
-        print(f"FLATTEN SAVE: Read inherit_scale settings for {len(inherit_scale_settings)} bones")
-        
-        # Get all bones that need flattening context (target bones + children)
-        all_bones_to_flatten = get_bones_requiring_flatten_context(armature, target_bone_names)
-        print(f"FLATTEN SAVE: Total bones requiring context: {len(all_bones_to_flatten)}")
-        
-        # Calculate flattened transforms mathematically
-        flattened_data = {}
-        
-        # Use statistical_bone_names to distinguish sources from inheritance children
-        if statistical_bone_names is None:
-            statistical_bone_names = target_bone_names  # Fallback for backwards compatibility
-        
-        for bone_name in all_bones_to_flatten:
-            if bone_name not in armature.pose.bones:
-                continue
-                
-            pose_bone = armature.pose.bones[bone_name]
-            
-            # Get the current pose matrix (only user's changes, not rest pose)
-            pose_matrix = pose_bone.matrix_basis.copy()
-            
-            # Determine if this bone needs inheritance flattening
-            # FIXED LOGIC: Only apply inheritance if bone actually inherits (inherit_scale != 'NONE')
-            is_statistical_bone = bone_name in statistical_bone_names
-            
-            # Get the bone's current inherit_scale setting
-            bone_inherit_scale = inherit_scale_settings.get(bone_name, 'FULL')
-            
-            # Check if this bone is in an inheritance chain by finding scaled ancestors
-            has_scaled_ancestor = False
-            current_bone = pose_bone
-            while current_bone.parent and not has_scaled_ancestor:
-                parent = current_bone.parent
-                if parent.name in statistical_bone_names:
-                    has_scaled_ancestor = True
-                    break
-                current_bone = parent
-            
-            # CRITICAL FIX: Only apply inheritance if bone actually inherits scale
-            should_inherit_scaling = (bone_inherit_scale != 'NONE' and has_scaled_ancestor)
-            is_inheritance_child = (bone_name in all_bones_to_flatten and should_inherit_scaling)
-            
-            print(f"FLATTEN DEBUG: Bone '{bone_name}' - statistical: {is_statistical_bone}, inherit_scale: {bone_inherit_scale}, has_scaled_ancestor: {has_scaled_ancestor}, should_inherit: {should_inherit_scaling}")
-            
-            if is_inheritance_child:
-                # Find the source bone (target bone) that this child inherits from
-                # by tracing back through parent hierarchy to find scaled ancestor
-                source_bone_name = None
-                current_bone = pose_bone
-                
-                # Trace back through parents to find a bone with scaling (statistical bone)
-                while current_bone.parent and source_bone_name is None:
-                    parent = current_bone.parent
-                    if parent.name in statistical_bone_names:
-                        # Found scaled parent in statistical bones
-                        source_bone_name = parent.name
-                        break
-                    current_bone = parent
-                
-                print(f"FLATTEN DEBUG: Child '{bone_name}' inherits from source '{source_bone_name}'")
-                
-                if source_bone_name and source_bone_name in armature.pose.bones:
-                    # Get source bone's scaling from their pose matrix
-                    source_pose_bone = armature.pose.bones[source_bone_name]
-                    source_pose_matrix = source_pose_bone.matrix_basis.copy()
-                    source_loc, source_rot, source_scale = source_pose_matrix.decompose()
-                    print(f"FLATTEN DEBUG: Source '{source_bone_name}' matrix_basis scale: ({source_scale.x:.3f}, {source_scale.y:.3f}, {source_scale.z:.3f})")
-                    
-                    # Calculate the inherited scaling factor
-                    current_loc, current_rot, current_scale = pose_matrix.decompose()
-                    print(f"FLATTEN DEBUG: Child '{bone_name}' current scale: ({current_scale.x:.3f}, {current_scale.y:.3f}, {current_scale.z:.3f})")
-                    
-                    # Apply source bone's scaling to current bone's scaling to flatten inheritance
-                    # Only if the bone actually inherits (inherit_scale != 'NONE')
-                    if bone_inherit_scale != 'NONE':
-                        flattened_scale = Vector((
-                            current_scale.x * source_scale.x,
-                            current_scale.y * source_scale.y, 
-                            current_scale.z * source_scale.z
-                        ))
-                        print(f"FLATTEN DEBUG: Child '{bone_name}' (inherit_scale={bone_inherit_scale}) calculated flattened scale: ({flattened_scale.x:.3f}, {flattened_scale.y:.3f}, {flattened_scale.z:.3f})")
-                    else:
-                        # Bone doesn't inherit - keep current scale as-is
-                        flattened_scale = current_scale
-                        print(f"FLATTEN DEBUG: Child '{bone_name}' (inherit_scale=NONE) keeping original scale: ({flattened_scale.x:.3f}, {flattened_scale.y:.3f}, {flattened_scale.z:.3f})")
-                    
-                    # Reconstruct matrix with flattened scaling but same location/rotation
-                    import mathutils
-                    flattened_matrix = mathutils.Matrix.LocRotScale(current_loc, current_rot, flattened_scale)
-                else:
-                    print(f"FLATTEN DEBUG: No valid source bone found for '{bone_name}', using as-is")
-                    flattened_matrix = pose_matrix
-            else:
-                # No inheritance or root bone - use pose matrix as-is
-                # Also applies to bones with inherit_scale=NONE
-                print(f"FLATTEN DEBUG: Bone '{bone_name}' using pose matrix as-is (no inheritance needed)")
-                flattened_matrix = pose_matrix
-            
-            # Decompose the flattened matrix into location, rotation, scale
-            location, rotation, scale = flattened_matrix.decompose()
-            
-            flattened_data[bone_name] = {
-                'location': [location.x, location.y, location.z],
-                'rotation_quaternion': [rotation.w, rotation.x, rotation.y, rotation.z],
-                'scale': [scale.x, scale.y, scale.z]
-            }
-            
-            print(f"FLATTEN SAVE: {bone_name} calculated flattened scale: ({scale.x:.3f}, {scale.y:.3f}, {scale.z:.3f})")
-        
-        # Leave in OBJECT mode as clean neutral state — caller manages subsequent mode switches
-        if bpy.context.mode != 'OBJECT':
-            bpy.ops.object.mode_set(mode='OBJECT')
-        
-        print(f"FLATTEN SAVE: Calculated {len(flattened_data)} flattened bone transforms mathematically")
+        bones = armature.data.bones
+        pose_bones = armature.pose.bones
+        ordered = sorted(bones, key=lambda b: len(b.parent_recursive))
+
+        # The pose comes from the pose values and not from the evaluated pose,
+        # so it is correct in Rest Position and before a depsgraph update.
+        source_pose = {}
+        for bone in ordered:
+            parent_pose = source_pose[bone.parent.name] if bone.parent else None
+            source_pose[bone.name] = _convert(bone, pose_bones[bone.name].matrix_basis, parent_pose, invert=False)
+
+        # A descendant of a changed bone moves with it, and the loader sets NONE on it.
+        affected = set()
+        for name in target_bone_names:
+            if name in bones:
+                affected.add(name)
+                affected.update(child.name for child in bones[name].children_recursive)
+
+        flat_armature = armature.data.copy()
+        try:
+            for bone in flat_armature.bones:
+                bone.inherit_scale = 'NONE'
+
+            rebuilt_pose = {}
+            flattened_data = {}
+            for bone in ordered:
+                name = bone.name
+                if name not in affected:
+                    continue
+                parent_pose = None
+                if bone.parent:
+                    parent_pose = rebuilt_pose.get(bone.parent.name, source_pose[bone.parent.name])
+
+                solve_bone = flat_armature.bones[name]
+                basis = _convert(solve_bone, source_pose[name], parent_pose, invert=True)
+                location, rotation, scale = basis.decompose()
+                keep_inherit_scale = None
+                if _has_shear(basis, location, rotation, scale):
+                    solve_bone = bone
+                    keep_inherit_scale = bone.inherit_scale
+                    basis = _convert(solve_bone, source_pose[name], parent_pose, invert=True)
+                    location, rotation, scale = basis.decompose()
+                    print(f"FLATTEN SAVE: '{name}' keeps inherit_scale={keep_inherit_scale} (shear from a non-uniformly scaled parent)")
+
+                identity = _is_identity(location, rotation, scale)
+                if identity:
+                    location, rotation, scale = Vector(), Quaternion(), Vector((1.0, 1.0, 1.0))
+                rebuilt_pose[name] = _convert(
+                    solve_bone, Matrix.LocRotScale(location, rotation, scale), parent_pose, invert=False)
+
+                if identity and keep_inherit_scale is None:
+                    continue
+                entry = {
+                    'location': [location.x, location.y, location.z],
+                    'rotation_quaternion': [rotation.w, rotation.x, rotation.y, rotation.z],
+                    'scale': [scale.x, scale.y, scale.z],
+                }
+                if keep_inherit_scale is not None:
+                    entry['inherit_scale'] = keep_inherit_scale
+                flattened_data[name] = entry
+        finally:
+            bpy.data.armatures.remove(flat_armature)
+
+        print(f"FLATTEN SAVE: Calculated {len(flattened_data)} flattened bone transforms from {len(affected)} affected bones")
         return flattened_data
-        
+
     except Exception as e:
         print(f"FLATTEN SAVE ERROR: {e}")
         import traceback

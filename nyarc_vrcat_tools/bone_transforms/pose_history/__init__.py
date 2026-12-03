@@ -122,7 +122,10 @@ def save_pose_history_snapshot(armature, snapshot_name="Auto Snapshot", history_
             "type": history_type,
             "bone_count": len(bone_data),
             "bones": bone_data,
-            "flattened": True  # Mark as using flattened transforms
+            "flattened": True,  # Mark as using flattened transforms
+            # Bones with shear from their parent keep their own inherit_scale. The preset export reads this.
+            "inherit_scale_state": {name: data['inherit_scale'] for name, data in flattened_data.items()
+                                    if 'inherit_scale' in data}
         }
         
         # Step 5: Save using shape key metadata system

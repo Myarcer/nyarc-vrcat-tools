@@ -330,7 +330,8 @@ class ARMATURE_OT_export_pose_history_to_preset(Operator):
                             
                             # Use inherit_scale NONE for flattening (same as Apply as Rest Pose)
                             if entry == target_entry:
-                                final_inherit_scale = 'NONE'  # Force NONE for proper flattening like Apply as Rest Pose
+                                # NONE like Apply as Rest Pose, except for a bone that keeps its own mode because of shear.
+                                final_inherit_scale = entry.get("inherit_scale_state", {}).get(bone_name, 'NONE')
                 
                 # Now we have the cumulative inverse transforms
                 # DOUBLE-INVERT to get the final pose transforms:
@@ -353,7 +354,9 @@ class ARMATURE_OT_export_pose_history_to_preset(Operator):
                 has_rotation_change = not (abs(final_rotation.w - 1.0) < 0.0001 and abs(final_rotation.x) < 0.0001 and abs(final_rotation.y) < 0.0001 and abs(final_rotation.z) < 0.0001)
                 has_scale_change = not (abs(final_scale[0] - 1.0) < 0.0001 and abs(final_scale[1] - 1.0) < 0.0001 and abs(final_scale[2] - 1.0) < 0.0001)
                 
-                if has_location_change or has_rotation_change or has_scale_change:
+                # A bone that keeps its own inherit_scale needs its entry even with an identity transform.
+                keeps_inherit_scale = bone_name in target_entry.get("inherit_scale_state", {})
+                if has_location_change or has_rotation_change or has_scale_change or keeps_inherit_scale:
                     # Save as regular preset format
                     preset_data[bone_name] = {
                         'location': final_location,
