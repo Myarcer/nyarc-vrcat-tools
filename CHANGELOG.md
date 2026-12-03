@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Bone Tools
 * fix(presets): Transform Presets list now updates by itself. New presets from Save, Export Armature Diff, Export Pose History to Preset and Merge show at once. Files that you add to, delete from or rename in the presets folder outside Blender show in 1 second. The list is also full after a .blend file loads, so no click on refresh is necessary. The selected preset stays selected when the list changes.
+* fix(presets): a saved preset no longer loads with an offset that grows down the chain (lower leg, lower arm, hands, toes). Save Preset, Export Pose History to Preset and "Apply as Rest (Flattened)" now calculate each bone with Blender's own bone math, so all inherit scale modes and non-uniform scale give the same pose as before the save. On a test avatar, the largest error went from 1.33 cm to 0.0001 cm. Old presets load as before.
+* change(presets): when a parent bone has non-uniform scale, a child bone can get shear. A preset cannot store shear, so that bone keeps its own inherit scale mode in the preset. On load, the target bone gets that mode, not NONE.
+* fix(pose-history): Load of a history entry uses the inherit scale modes that were saved with it. On a test avatar, the largest mesh error went from 1.22 cm to 0.33 cm. Some error stays, because history entries store a simpler form of the pose than presets.
 * fix(pose-history): rename of a pose to a name with "_P" (for example "Pose 2") no longer fails and hides the entry. Entries that were hidden this way show again.
 
 ## v0.3.0 (2026-11-28)
