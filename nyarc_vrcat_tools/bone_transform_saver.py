@@ -77,8 +77,7 @@ except ImportError:
 from .bone_transforms.utils.inheritance_flattening import (
     flatten_bone_transforms_for_save,
     prepare_bones_for_flattened_load,
-    restore_original_inherit_scales,
-    get_bones_requiring_flatten_context
+    restore_original_inherit_scales
 )
 from .bone_transforms.utils.unit_scale import SOURCE_WORLD_SCALE_KEY, armature_world_scale
 
@@ -423,33 +422,22 @@ class ARMATURE_OT_save_bone_transforms(Operator):
             print(f"Preset Save: Found {len(statistical_change_bones)} bones with statistical changes")
             print(f"Preset Save: {identity_bones} bones have identity transforms (may inherit visual changes)")
             
-            # Step 2: Let flattening module determine ALL bones to save (including inheritance)
-            target_bones = get_bones_requiring_flatten_context(armature, statistical_change_bones)
-            
-            inheritance_bones = target_bones - statistical_change_bones
-            print(f"Preset Save: Flattening module added {len(inheritance_bones)} inheritance chain bones: {list(inheritance_bones)}")
-            print(f"Preset Save: Total bones to save: {len(target_bones)} (statistical + inheritance)")
-            
-            if not target_bones:
-                self.report({'ERROR'}, "No bone transforms to save - no statistical changes or inheritance chains found")
+            if not statistical_change_bones:
+                self.report({'ERROR'}, "No bone transforms to save - no statistical changes found")
                 return {'CANCELLED'}
             
-            # Use flattening module to capture inheritance-consistent transforms
-            # Pass both statistical bones (sources) and all bones (targets) for proper inheritance calculation
-            flattened_data = flatten_bone_transforms_for_save(armature, target_bones, statistical_change_bones)
+            # Step 2: The flattening module also adds the descendants that move with a changed bone
+            flattened_data = flatten_bone_transforms_for_save(armature, statistical_change_bones)
             
             if not flattened_data:
                 self.report({'ERROR'}, "Flattening module failed to capture transforms")
                 return {'CANCELLED'}
             
-            # Build bone data from flattened transforms
-            bone_data = {}
-            for bone_name, transform_data in flattened_data.items():
-                bone_data[bone_name] = {
-                    'location': transform_data['location'],
-                    'rotation_quaternion': transform_data['rotation_quaternion'],
-                    'scale': transform_data['scale']
-                }
+            inheritance_bones = set(flattened_data) - statistical_change_bones
+            print(f"Preset Save: Flattening module added {len(inheritance_bones)} inheritance chain bones: {list(inheritance_bones)}")
+            
+            # Build bone data from flattened transforms (with 'inherit_scale' where a bone keeps its own mode)
+            bone_data = {name: dict(transform_data) for name, transform_data in flattened_data.items()}
             
             bone_count = len(bone_data)
             print(f"Preset Save: Successfully flattened {bone_count} bone transforms")
@@ -475,7 +463,7 @@ class ARMATURE_OT_save_bone_transforms(Operator):
             with open(preset_file, 'w') as f:
                 json.dump(preset_data, f, indent=2)
             
-            self.report({'INFO'}, f"Saved preset '{preset_name}': {bone_count} bones total ({len(statistical_change_bones)} statistical + {len(inheritance_bones)} inherited)")
+            self.report({'INFO'}, f"Saved preset '{preset_name}': {bone_count} bones total ({bone_count - len(inheritance_bones)} statistical + {len(inheritance_bones)} inherited)")
             # Sync the UIList so the new preset appears immediately
             try:
                 bpy.ops.armature.refresh_preset_list()

@@ -122,7 +122,10 @@ def save_pose_history_snapshot(armature, snapshot_name="Auto Snapshot", history_
             "type": history_type,
             "bone_count": len(bone_data),
             "bones": bone_data,
-            "flattened": True  # Mark as using flattened transforms
+            "flattened": True,  # Mark as using flattened transforms
+            # Bones with shear from their parent keep their own inherit_scale. The preset export reads this.
+            "inherit_scale_state": {name: data['inherit_scale'] for name, data in flattened_data.items()
+                                    if 'inherit_scale' in data}
         }
         
         # Step 5: Save using shape key metadata system
@@ -310,6 +313,11 @@ def revert_to_pose_history_entry(context, armature, entry_id):
             pose_bone.scale = cumulative_scale
             bones_applied += 1
         
+        # A bone with shear from its parent was saved under its own inherit_scale, so it reverts under that mode.
+        for bone_name, mode in target_entry.get("inherit_scale_state", {}).items():
+            if bone_name in armature.data.bones:
+                armature.data.bones[bone_name].inherit_scale = mode
+
         # DON'T restore inherit_scale settings for pose history - we want to keep inherit_scale=NONE
         # for proper flattened inheritance behavior. This ensures leg bones get the correct
         # flattened scaling instead of reverting to original inherit_scale=FULL settings.

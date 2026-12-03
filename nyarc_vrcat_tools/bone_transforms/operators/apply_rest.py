@@ -33,10 +33,7 @@ except ImportError:
 
 # Import flattening system for inheritance cascade prevention
 try:
-    from ..utils.inheritance_flattening import (
-        get_bones_requiring_flatten_context,
-        flatten_bone_transforms_for_save
-    )
+    from ..utils.inheritance_flattening import flatten_bone_transforms_for_save
     FLATTENING_AVAILABLE = True
 except ImportError:
     FLATTENING_AVAILABLE = False
@@ -435,7 +432,6 @@ def execute_flattened_apply_rest_pose(context, armature, operator_self=None):
         # STEP 2: Identify bones that need transforms
         print("STEP 2: Identifying bones with pose transforms...")
         target_bones = set()
-        statistical_bones = set()
         
         for pose_bone in armature.pose.bones:
             location = pose_bone.location
@@ -448,10 +444,8 @@ def execute_flattened_apply_rest_pose(context, armature, operator_self=None):
             
             if has_location or has_rotation or has_scale:
                 target_bones.add(pose_bone.name)
-                if has_scale:  # Scale changes are the source of inheritance cascades
-                    statistical_bones.add(pose_bone.name)
         
-        print(f"Found {len(target_bones)} bones with transforms ({len(statistical_bones)} with scale changes)")
+        print(f"Found {len(target_bones)} bones with transforms")
         
         if not target_bones:
             print("No transforms to apply - skipping flattening")
@@ -460,10 +454,9 @@ def execute_flattened_apply_rest_pose(context, armature, operator_self=None):
             return {'FINISHED'}
         
         # STEP 3: Calculate flattened transforms
-        # (flatten_bone_transforms_for_save does its own mode switching internally)
         print("STEP 3: Calculating flattened transforms...")
         _ensure_armature_active(armature)
-        flattened_data = flatten_bone_transforms_for_save(armature, target_bones, statistical_bones)
+        flattened_data = flatten_bone_transforms_for_save(armature, target_bones)
         
         if not flattened_data:
             if operator_self:
@@ -499,8 +492,10 @@ def execute_flattened_apply_rest_pose(context, armature, operator_self=None):
         
         temp_none_count = 0
         for edit_bone in armature.data.edit_bones:
-            if edit_bone.inherit_scale != 'NONE':
-                edit_bone.inherit_scale = 'NONE'
+            # A bone with shear from its parent keeps its own inherit_scale, as the flattened data says.
+            mode = flattened_data.get(edit_bone.name, {}).get('inherit_scale', 'NONE')
+            if edit_bone.inherit_scale != mode:
+                edit_bone.inherit_scale = mode
                 temp_none_count += 1
         
         print(f"Set {temp_none_count} bones to inherit_scale=NONE temporarily")
