@@ -11,11 +11,10 @@ website = "https://github.com/Myarcer/nyarc-vrcat-tools"
 
 # Supported Blender versions
 blender_version_min = "4.2.0"
-blender_version_max = "5.0.0"
 
 # License
 license = [
-  "SPDX:MIT"
+  "SPDX:GPL-3.0-or-later"
 ]
 
 # Copyright
@@ -23,21 +22,8 @@ copyright = [
   "2025 NYARC Labs and Contributors"
 ]
 
-# Tags for discoverability
-tags = [
-  "VRChat",
-  "Avatar",
-  "Bone Transform",  
-  "Shape Keys",
-  "Export",
-  "3D",
-  "Game Development",
-  "Rigging",
-  "Animation"
-]
+# Tags must come from the fixed list of extensions.blender.org
+tags = ["3D View", "Rigging", "Animation", "Mesh", "Import-Export", "Object"]
 
 # Platforms
 platforms = ["windows-x64", "macos-arm64", "macos-x64", "linux-x64"]
-
-# Permissions (none required - addon operates entirely within Blender)
-permissions = []
