@@ -47,14 +47,21 @@ from . import modules
 _msgbus_owner = object()
 
 
+def is_active_in_scene(obj):
+    """True when the object shows in the current view layer."""
+    # An object in an excluded or hidden collection, or in another scene, is not visible here.
+    view_layer = bpy.context.view_layer
+    return view_layer is None or obj.visible_get(view_layer=view_layer)
+
+
 def armature_poll(self, obj):
     """Poll function to filter armature objects"""
-    return obj and obj.type == 'ARMATURE'
+    return obj and obj.type == 'ARMATURE' and is_active_in_scene(obj)
 
 
 def mesh_poll(self, obj):
     """Poll function to filter mesh objects"""
-    return obj and obj.type == 'MESH'
+    return obj and obj.type == 'MESH' and is_active_in_scene(obj)
 
 
 def skip_existing_update(self, context):
@@ -416,7 +423,7 @@ class NyarcToolsProperties(PropertyGroup):
     shapekey_multi_mode: BoolProperty(
         name="Multi-Target Mode",
         description="Enable multi-target and multi-shape key transfer mode",
-        default=False
+        default=True
     )
     
     # Transfer options (mutually exclusive)

@@ -522,7 +522,6 @@ def draw_multi_target_ui(layout, context, props):
     targets_box = layout.box()
     targets_header = targets_box.row()
     targets_header.label(text="Target Meshes:", icon='OUTLINER_OB_MESH')
-    targets_header.operator("mesh.add_target_object", text="", icon='ADD')
     targets_header.operator("mesh.clear_target_objects", text="", icon='TRASH')
     
     # Show current targets as individual drag & drop fields (like source mesh)
