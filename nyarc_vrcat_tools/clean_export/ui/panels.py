@@ -62,5 +62,5 @@ def draw_ui(layout, context):
 
     info = layout.column(align=True)
     info.scale_y = 0.8
-    info.label(text="FBX: CATS/Avatar Toolkit-compatible, clean names.", icon='INFO')
+    info.label(text="FBX: CATS/Avatar Toolkit-compatible, clean names, textures embedded.", icon='INFO')
     info.label(text=f"Scene: opens {strip_numeric_suffix(armature.name)}_Export.blend in new Blender.", icon='INFO')

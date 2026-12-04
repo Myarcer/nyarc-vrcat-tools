@@ -41,6 +41,32 @@ def _fbx_scale_option(armature_obj):
     return {-2: 'FBX_SCALE_NONE', 0: 'FBX_SCALE_ALL'}.get(exponent), scale
 
 
+def _images_not_embedded(meshes):
+    """Return names of material images that the FBX export cannot embed as they look in Blender.
+
+    The FBX exporter embeds the packed data or the file on disk.
+    An image without both, or with unsaved paint, arrives in Unity missing or old.
+    """
+    problems = []
+    seen = set()
+    for obj in meshes:
+        for slot in obj.material_slots:
+            mat = slot.material
+            if mat is None or not mat.use_nodes or mat.node_tree is None:
+                continue
+            for node in mat.node_tree.nodes:
+                img = getattr(node, 'image', None) if node.type == 'TEX_IMAGE' else None
+                if img is None or img.name in seen:
+                    continue
+                seen.add(img.name)
+                if img.is_dirty:
+                    problems.append(f"{img.name} (unsaved changes)")
+                elif img.packed_file is None and not os.path.isfile(
+                        bpy.path.abspath(img.filepath, library=img.library)):
+                    problems.append(f"{img.name} (no file, not packed)")
+    return problems
+
+
 def _get_mesh_children_recursive(armature_obj, scene):
     """Find all mesh objects belonging to armature_obj in the scene.
 
@@ -473,7 +499,9 @@ class EXPORT_OT_export_clean_fbx(Operator, ExportHelper):
             #   use_mesh_modifiers=False   → CATS expects modifiers already applied
             #   use_custom_props=False     → CATS doesn't export custom properties
             #   mesh_smooth_type='OFF'     → Unity computes normals itself
-            #   embed_textures=True        → CATS default for portability
+            #   path_mode='COPY' + embed_textures=True → images go into the FBX, so
+            #                               Unity "Extract Textures" finds them. Blender
+            #                               ignores embed_textures in every other path mode.
             #   armature_nodetype='NULL'   → cleaner rig import in Unity
             #   object_types includes 'OTHER' → matches CATS behavior
             bpy.ops.export_scene.fbx(
@@ -496,7 +524,7 @@ class EXPORT_OT_export_clean_fbx(Operator, ExportHelper):
                 use_armature_deform_only=False,
                 armature_nodetype='NULL',
                 bake_anim=False,
-                path_mode='AUTO',
+                path_mode='COPY',
                 embed_textures=True,
                 batch_mode='OFF',
             )
@@ -515,6 +543,14 @@ class EXPORT_OT_export_clean_fbx(Operator, ExportHelper):
             renamed_count = len(
                 [r for r in datablock_renames if not (r[1] or "").startswith("__nyarc_tmp_")]
             )
+            missing = _images_not_embedded(meshes)
+            if missing:
+                self.report(
+                    {'WARNING'},
+                    f"Clean FBX exported, but {len(missing)} texture(s) are not embedded as seen in "
+                    f"Blender: {', '.join(missing)}. Save or pack them (Image > Save / Pack) and export again.",
+                )
+                return {'FINISHED'}
             self.report(
                 {'INFO'},
                 f"Clean FBX exported ({renamed_count} name(s) stripped). {self.filepath}",

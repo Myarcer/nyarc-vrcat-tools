@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## v0.3.2 (2026-12-04)
+
+### Clean Export
+* fix(clean-export): Export Clean FBX now puts the material textures into the FBX file, as CATS does. In Unity, "Extract Textures" on the model gets them, so a manual export of each image is not necessary. Before, the textures were not in the file: the export asked for embedded textures, but Blender embeds them only in "Copy" path mode, and the export used "Auto".
+* feat(clean-export): when a texture cannot go into the FBX as you see it in Blender, the export shows a warning with its name. This is an image that has no file and is not packed, or an image with unsaved paint. Save or pack the image, then export again.
+* Tested on Blender 4.2.1 and 5.3.0 with a packed image and an image file on disk.
+
 ## v0.3.1 (2026-12-04)
 
 ### Bone Tools
