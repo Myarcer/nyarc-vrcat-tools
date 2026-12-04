@@ -48,6 +48,21 @@ class INFO_OT_open_nyarc_github(Operator):
         return {'FINISHED'}
 
 
+CATS_NEONEKO_URL = "https://git.neoneko.org/NeoNeko/Cats-Blender-Plugin/releases"
+VRM_URL = "https://extensions.blender.org/add-ons/vrm/"
+CATS_ORIGINAL_URL = "https://github.com/absolute-quantum/cats-blender-plugin"
+AVATAR_TOOLKIT_URL = "https://github.com/teamneoneko/Avatar-Toolkit"
+
+
+def _draw_tool_link(layout, name, icon, summary, url):
+    """Draw a tool name as a button that opens its page, with one line of text below."""
+    col = layout.column(align=True)
+    col.operator("wm.url_open", text=name, icon=icon).url = url
+    info = col.row()
+    info.scale_y = 0.8
+    info.label(text=f"  {summary}")
+
+
 def draw_details_ui(layout, context, props):
     """Draw the Details/Information section about all modules and companion tools"""
     try:
@@ -65,31 +80,6 @@ def draw_details_ui(layout, context, props):
         if not getattr(props, "bone_details_show_ui", False):
             return
 
-        # --- Available Modules (collapsible) ---
-        modules_box = details_box.box()
-        modules_header = modules_box.row()
-        modules_header.prop(
-            props, "details_modules_show",
-            icon='TRIA_DOWN' if getattr(props, "details_modules_show", False) else 'TRIA_RIGHT',
-            icon_only=True
-        )
-        modules_header.label(text="Available Modules", icon='OUTLINER_OB_GROUP_INSTANCE')
-
-        if getattr(props, "details_modules_show", False):
-            col = modules_box.column(align=True)
-            col.scale_y = 0.85
-            col.label(text="Shape Key Transfer", icon='SHAPEKEY_DATA')
-            col.label(text="  Transfer shape keys across mesh topologies (Surface Deform)")
-            col.separator(factor=0.3)
-            col.label(text="Pose Mode Bone Editor", icon='POSE_HLT')
-            col.label(text="  Save/load presets, diff export, pose history")
-            col.separator(factor=0.3)
-            col.label(text="Mirror Flip Tools", icon='MOD_MIRROR')
-            col.label(text="  Flip bones/meshes, smart chain detection")
-            col.separator(factor=0.3)
-            col.label(text="Clean Export", icon='EXPORT')
-            col.label(text="  One-click clean FBX/GLB export for VRChat upload")
-
         # --- Companion Tools (collapsible) ---
         companion_box = details_box.box()
         companion_header = companion_box.row()
@@ -101,38 +91,28 @@ def draw_details_ui(layout, context, props):
         companion_header.label(text="Recommended Companion Tools", icon='TOOL_SETTINGS')
 
         if getattr(props, "details_companion_show", False):
-            col = companion_box.column(align=True)
-            col.scale_y = 0.85
-
-            # CATS - abandoned
-            col.label(text="CATS Blender Plugin", icon='ARMATURE_DATA')
-            warn = companion_box.box()
-            warn.alert = True
-            warn.label(text="Original no longer developed — consider using a community fork", icon='INFO')
-            col2 = companion_box.column(align=True)
-            col2.scale_y = 0.8
-            col2.label(text="  Armature fix, bone merge, optimization")
-            col2.label(text="  github.com/teamneoneko/Cats-Blender-Plugin")
-
+            _draw_tool_link(companion_box, "CATS Blender Plugin (NeoNeko)", 'ARMATURE_DATA',
+                            "Armature fix, bone merge, optimization", CATS_NEONEKO_URL)
+            companion_box.separator(factor=0.5)
+            _draw_tool_link(companion_box, "VRM Import/Export", 'IMPORT',
+                            "VRM format support for shape key and bone workflows", VRM_URL)
             companion_box.separator(factor=0.5)
 
-            # Avatar Toolkit - abandoned
-            col3 = companion_box.column(align=True)
-            col3.scale_y = 0.85
-            col3.label(text="Avatar Toolkit", icon='ARMATURE_DATA')
-            warn2 = companion_box.box()
-            warn2.alert = True
-            warn2.label(text="Original no longer developed — consider using a community fork", icon='INFO')
-            col4 = companion_box.column(align=True)
-            col4.scale_y = 0.8
-            col4.label(text="  git.disroot.org/Neoneko/Avatar-Toolkit")
+            deprecated_box = companion_box.box()
+            deprecated_header = deprecated_box.row()
+            deprecated_header.prop(
+                props, "details_deprecated_show",
+                icon='TRIA_DOWN' if getattr(props, "details_deprecated_show", False) else 'TRIA_RIGHT',
+                icon_only=True
+            )
+            deprecated_header.label(text="Deprecated (no longer developed)", icon='ERROR')
 
-            companion_box.separator(factor=0.5)
-
-            col5 = companion_box.column(align=True)
-            col5.scale_y = 0.85
-            col5.label(text="VRM Import/Export Tools", icon='IMPORT')
-            col5.label(text="  VRM format support for all shape key / bone workflows")
+            if getattr(props, "details_deprecated_show", False):
+                _draw_tool_link(deprecated_box, "CATS Blender Plugin (original)", 'ARMATURE_DATA',
+                                "Replaced by the NeoNeko version above", CATS_ORIGINAL_URL)
+                deprecated_box.separator(factor=0.5)
+                _draw_tool_link(deprecated_box, "Avatar Toolkit", 'ARMATURE_DATA',
+                                "Archived by its authors", AVATAR_TOOLKIT_URL)
 
         # --- Integration Workflow (collapsible) ---
         workflow_box = details_box.box()
@@ -147,7 +127,7 @@ def draw_details_ui(layout, context, props):
         if getattr(props, "details_workflow_show", False):
             col = workflow_box.column(align=True)
             col.scale_y = 0.85
-            col.label(text="1. Import + fix avatar with CATS fork or Avatar Toolkit fork")
+            col.label(text="1. Import + fix avatar with CATS (NeoNeko)")
             col.label(text="2. Shape Key Transfer for expressions/visemes")
             col.label(text="3. Pose Mode Bone Editor for transform presets")
             col.label(text="4. Clean Export for final VRChat upload")

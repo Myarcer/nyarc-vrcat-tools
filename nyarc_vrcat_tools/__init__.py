@@ -885,9 +885,9 @@ class NyarcToolsProperties(PropertyGroup):
         default=False
     )
 
-    details_modules_show: BoolProperty(
-        name="Show Available Modules",
-        description="Expand/collapse the Available Modules section",
+    details_deprecated_show: BoolProperty(
+        name="Show Deprecated Tools",
+        description="Expand/collapse the list of tools that are no longer developed",
         default=False
     )
 
