@@ -14,11 +14,9 @@ def draw_ui(layout, context):
         layout.label(text="Nyarc Tools properties not found!", icon='ERROR')
         return
     
-    # Armature selector (always visible)
-    layout.label(text="Armature:")
-    layout.prop(props, "bone_armature_object", text="")
-    
-    if props.bone_armature_object:
+    if not props.bone_armature_object:
+        layout.label(text="Select an armature in Quick Access above.", icon='INFO')
+    else:
         layout.separator()
         
         # 1. Pose Mode Controls (always expanded when armature selected)

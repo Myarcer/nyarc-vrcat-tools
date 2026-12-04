@@ -231,15 +231,15 @@ class EXPORT_OT_create_clean_scene(Operator):
         props = getattr(context.scene, 'nyarc_tools_props', None)
         if props is None:
             return False
-        armature = getattr(props, 'clean_export_armature', None)
+        armature = getattr(props, 'bone_armature_object', None)
         return armature is not None and armature.type == 'ARMATURE'
 
     def execute(self, context):
         props = context.scene.nyarc_tools_props
-        source_armature = props.clean_export_armature
+        source_armature = props.bone_armature_object
 
         if source_armature is None or source_armature.type != 'ARMATURE':
-            self.report({'ERROR'}, "No armature selected.")
+            self.report({'ERROR'}, "No armature selected in Quick Access.")
             return {'CANCELLED'}
 
         meshes = _get_mesh_children_recursive(source_armature, context.scene)
@@ -344,15 +344,15 @@ class EXPORT_OT_export_clean_fbx(Operator, ExportHelper):
         props = getattr(context.scene, 'nyarc_tools_props', None)
         if props is None:
             return False
-        armature = getattr(props, 'clean_export_armature', None)
+        armature = getattr(props, 'bone_armature_object', None)
         return armature is not None and armature.type == 'ARMATURE'
 
     def execute(self, context):
         props = context.scene.nyarc_tools_props
-        source_armature = props.clean_export_armature
+        source_armature = props.bone_armature_object
 
         if source_armature is None or source_armature.type != 'ARMATURE':
-            self.report({'ERROR'}, "No armature selected.")
+            self.report({'ERROR'}, "No armature selected in Quick Access.")
             return {'CANCELLED'}
 
         scale_option, armature_scale = _fbx_scale_option(source_armature)

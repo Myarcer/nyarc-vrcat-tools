@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * change(presets): the save button in Transform Presets is now "Save Current Pose as Preset".
 
 ### All Tools
+* feat(ui): new Quick Access armature picker at the top of the panel. Pose Mode Bone Editor and Clean Export use this armature and have no own picker. Armature Diff Export keeps its two pickers because it compares two armatures.
+* change(ui): Clean Export is now directly under Pose Mode Bone Editor. "Export Clean FBX" and "Export Scene" are side by side, Export Clean FBX first, with their info lines under the buttons.
 * change(ui): armature and mesh pickers show only objects that are visible in the current view layer. Objects in excluded or hidden collections, hidden objects and objects of other scenes are not in the list. This applies to Pose Mode Bone Editor, Armature Diff Export, Clean FBX Export and Shape Key Transfer.
 
 ### Shape Key Transfer

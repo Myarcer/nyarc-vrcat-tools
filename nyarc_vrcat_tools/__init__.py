@@ -805,7 +805,7 @@ class NyarcToolsProperties(PropertyGroup):
     # Bone Transform Saver Properties (prefixed to avoid conflicts)  
     bone_armature_object: PointerProperty(
         name="Armature",
-        description="Armature to save/load bone transforms from",
+        description="Armature for Pose Mode Bone Editor and Clean Export",
         type=Object,
         poll=armature_poll,
         update=armature_update_callback
@@ -952,12 +952,6 @@ class NyarcToolsProperties(PropertyGroup):
         default=True
     )
 
-    clean_export_armature: PointerProperty(
-        name="Armature",
-        description="Armature to copy into a clean export scene",
-        type=Object,
-        poll=armature_poll,
-    )
 
     # Precision Correction Properties
     apply_precision_correction: BoolProperty(
@@ -1120,6 +1114,11 @@ class VIEW3D_PT_nyarc_tools_manager(Panel):
         _v = bl_info["version"]
         header_row.label(text=f"Nyarc VRCat Tools v{_v[0]}.{_v[1]}.{_v[2]}", icon='TOOL_SETTINGS')
         header_row.label(text="🐱 Meow!")
+
+        # Quick Access: one armature for every tool except Armature Diff Export, which compares two.
+        quick_row = header_box.row(align=True)
+        quick_row.label(text="Armature:", icon='OUTLINER_OB_ARMATURE')
+        quick_row.prop(props, "bone_armature_object", text="")
         
         # Separator
         layout.separator()

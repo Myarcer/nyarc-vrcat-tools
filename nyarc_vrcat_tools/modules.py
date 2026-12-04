@@ -171,16 +171,6 @@ def draw_modules(layout, context):
         if props.bone_show_ui:
             draw_bone_saver_ui(bone_box, context, props)
 
-    # Mirror Flip Tools UI
-    if MIRROR_FLIP_AVAILABLE:
-        mirror_flip_box = layout.box()
-        mirror_flip_header = mirror_flip_box.row()
-        mirror_flip_header.prop(props, "mirror_flip_show_ui", icon='TRIA_DOWN' if props.mirror_flip_show_ui else 'TRIA_RIGHT', icon_only=True)
-        mirror_flip_header.label(text="Mirror Flip Tools", icon='MOD_MIRROR')
-
-        if props.mirror_flip_show_ui:
-            mirror_flip_module.draw_ui(mirror_flip_box, context)
-
     # Clean Export UI
     if CLEAN_EXPORT_AVAILABLE:
         clean_export_box = layout.box()
@@ -190,6 +180,16 @@ def draw_modules(layout, context):
 
         if props.clean_export_show_ui:
             clean_export_module.draw_ui(clean_export_box, context)
+
+    # Mirror Flip Tools UI
+    if MIRROR_FLIP_AVAILABLE:
+        mirror_flip_box = layout.box()
+        mirror_flip_header = mirror_flip_box.row()
+        mirror_flip_header.prop(props, "mirror_flip_show_ui", icon='TRIA_DOWN' if props.mirror_flip_show_ui else 'TRIA_RIGHT', icon_only=True)
+        mirror_flip_header.label(text="Mirror Flip Tools", icon='MOD_MIRROR')
+
+        if props.mirror_flip_show_ui:
+            mirror_flip_module.draw_ui(mirror_flip_box, context)
 
     # Details & Companion Tools UI (standalone module at bottom)
     if DETAILS_AVAILABLE:
@@ -224,9 +224,6 @@ def draw_bone_saver_ui(layout, context, props):
     else:
         # Fallback basic UI
         layout.label(text="Bone Transform Saver module not available!", icon='ERROR')
-        layout.label(text="Armature:")
-        layout.prop(props, "bone_armature_object", text="")
-        
         if props.bone_armature_object:
             layout.label(text="Preset Name:")
             layout.prop(props, "bone_preset_name", text="")
