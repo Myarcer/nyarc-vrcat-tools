@@ -5,7 +5,7 @@ Blender addon for VRChat avatar creation workflows.
 I'm new to Github and dev in general. This project was developed with help of Claude Code.
 
 [![License](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
-[![Blender](https://img.shields.io/badge/Blender-4.2.1%20LTS%20|%205.2%20LTS-orange.svg)](https://www.blender.org/)
+[![Blender](https://img.shields.io/badge/Blender-4.2.1%20LTS%20|%205.2%20LTS%20|%205.3-orange.svg)](https://www.blender.org/)
 [![Release](https://img.shields.io/github/v/release/Myarcer/nyarc-vrcat-tools)](https://github.com/Myarcer/nyarc-vrcat-tools/releases)
 
 ## Features
@@ -17,7 +17,7 @@ Core module for pose mode editing and bone transform management:
 - **Pose Mode**: CATS-style start/stop pose mode with automatic context switching
 - **Bone Mapping**: Fuzzy name matching that works across different armature naming conventions
 - **Preset Management**: Scrollable list with organized categories and easy sharing
-- **Pose History**: Rollback system for non-destructive editing
+- **Pose History**: Rollback system for non-destructive editing. Save each history entry as a preset in 3 directions: historical to current rest pose, current rest pose to historical, or only that one pose
 - **VRChat Compatibility**: Validates bones against VRChat naming standards
 - **Inherit Scale Controls**: Manage bone scale inheritance with visual feedback
 
@@ -31,7 +31,7 @@ Shape key transfer system with real-time sync:
   - Auto-tune to find the best distance threshold automatically
 - **Surface Deform Transfer**: Uses Blender's Surface Deform modifier for accurate transfer
 - **Live Sync**: Real-time shape key value sync between source and target
-- **Batch Transfer**: Transfer to multiple targets at once
+- **Batch Transfer**: Transfer to multiple targets at once (Multi-Target Mode, on by default)
 - **Mesh Prep**: Checks mesh compatibility and sets up Surface Deform automatically
 - **Built-in Help**: Collapsible instruction panels inside the addon
 
@@ -48,7 +48,7 @@ One-click mirror system for accessories and bones:
 
 FBX export with settings compatible with CATS and Avatar Toolkit:
 
-- **CATS-Compatible Settings**: Matched to [CATS Blender Plugin](https://github.com/teamneoneko/Cats-Blender-Plugin) and [Avatar Toolkit](https://git.disroot.org/Neoneko/Avatar-Toolkit) export behavior (note: both are no longer actively developed)
+- **CATS-Compatible Settings**: Matched to [CATS Blender Plugin](https://git.neoneko.org/NeoNeko/Cats-Blender-Plugin/releases) and [Avatar Toolkit](https://github.com/teamneoneko/Avatar-Toolkit) export behavior. CATS is end of life: its final release 5.3.1.0 supports Blender 5.2 LTS and 5.3. Avatar Toolkit is archived.
 - **Name Suffix Stripping**: Automatically removes .001/.016-style numeric suffixes from all names
 - **Non-Destructive**: Names are renamed temporarily during export and restored after. No scene copy needed.
 - **Unity/VRChat Ready**: `FBX_SCALE_ALL`, no animation bake, `armature_nodetype='NULL'`, and other Unity-optimal defaults
@@ -100,8 +100,8 @@ When installing a new version, you need to reload the addon for changes to take 
 
 ### Quick Start
 
-1. Select your avatar armature
-2. Open `3D Viewport` → `N Panel` → `NYARC Tools`
+1. Open `3D Viewport` → `N Panel` → `Nyarc VRCat Tools`
+2. Select your avatar armature in **Quick Access** at the top of the panel. Pose Mode Bone Editor and Clean Export use this armature.
 3. Use **Bone Transform Saver** for precise armature modifications
 4. Apply **Shape Key Transfer** for facial expression workflows
 5. Export differences with **Armature Diff Export**
@@ -114,7 +114,7 @@ When installing a new version, you need to reload the addon for changes to take 
 
 ## System Requirements
 
-- **Blender**: 4.2.1 LTS and 5.2 LTS. v0.3.0 was tested on 4.2.1 and 5.2.5.
+- **Blender**: 4.2.1 LTS, 5.2 LTS and 5.3. v0.3.0 was tested on 4.2.1 and 5.2.5. v0.3.1 was tested on 4.2.1 and 5.3.0.
 - **Blender 5.0 and 5.1**: no test runs for v0.3.0. On 5.1, Robust Transfer did not load its dependencies. Cause was found on 5.2 and fixed there. See [BLENDER_51_SCIPY_ISSUE.md](BLENDER_51_SCIPY_ISSUE.md).
 - **Platform**: Windows, macOS, Linux
 - **Memory**: 4GB RAM minimum, 8GB+ recommended for complex avatars
@@ -146,8 +146,8 @@ Incorporates code from [Robust Weight Transfer](https://github.com/sentfromspace
 
 - **VRChat Community** for feedback and feature requests
 - **Blender Foundation** for the 3D creation platform
-- **[CATS Blender Plugin](https://github.com/teamneoneko/Cats-Blender-Plugin)** for workflow inspiration and FBX export settings reference
-- **[Avatar Toolkit](https://git.disroot.org/Neoneko/Avatar-Toolkit)** for the CATS-successor reference
+- **[CATS Blender Plugin](https://git.neoneko.org/NeoNeko/Cats-Blender-Plugin/releases)** for workflow inspiration and FBX export settings reference (end of life, final release 5.3.1.0 for Blender 5.2 LTS and 5.3)
+- **[Avatar Toolkit](https://github.com/teamneoneko/Avatar-Toolkit)** for the CATS-successor reference (archived)
 - **[SENT Robust Weight Transfer](https://github.com/sentfromspacevr/robust-weight-transfer)** for the harmonic inpainting shape key transfer algorithm
 - **[RinvosBlendshapeTransfer](https://github.com/neongm/RinvosBlendshapeTransfer)** for ideas on standard blendshape transfer
 

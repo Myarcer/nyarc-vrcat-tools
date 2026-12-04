@@ -93,6 +93,11 @@ def draw_details_ui(layout, context, props):
         if getattr(props, "details_companion_show", False):
             _draw_tool_link(companion_box, "CATS Blender Plugin (NeoNeko)", 'ARMATURE_DATA',
                             "Armature fix, bone merge, optimization", CATS_NEONEKO_URL)
+            # The maintainer ended the project with 5.3.1.0, but it still works on current Blender.
+            eol = companion_box.row()
+            eol.alert = True
+            eol.scale_y = 0.8
+            eol.label(text="End of life: final release 5.3.1.0, for Blender 5.2 LTS and 5.3", icon='ERROR')
             companion_box.separator(factor=0.5)
             _draw_tool_link(companion_box, "VRM Import/Export", 'IMPORT',
                             "VRM format support for shape key and bone workflows", VRM_URL)

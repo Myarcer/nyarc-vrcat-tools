@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * change(ui): armature and mesh pickers show only objects that are visible in the current view layer. Objects in excluded or hidden collections, hidden objects and objects of other scenes are not in the list. This applies to Pose Mode Bone Editor, Armature Diff Export, Clean FBX Export and Shape Key Transfer.
 
 ### Details & Companion Tools
-* change(details): Recommended Companion Tools starts with CATS Blender Plugin (NeoNeko), then VRM Import/Export. Each tool name is a button that opens its page. Original CATS and Avatar Toolkit are in a closed "Deprecated" sub-section. "Available Modules" is removed from Details.
+* change(details): Recommended Companion Tools starts with CATS Blender Plugin (NeoNeko), then VRM Import/Export. CATS shows that it is end of life: its final release 5.3.1.0 supports Blender 5.2 LTS and 5.3. Each tool name is a button that opens its page. Original CATS and Avatar Toolkit are in a closed "Deprecated" sub-section. "Available Modules" is removed from Details.
 
 ### Shape Key Transfer
 * change(shapekey-transfer): Multi-Target Mode is on by default.
