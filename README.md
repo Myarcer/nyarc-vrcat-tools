@@ -60,6 +60,18 @@ Calculates armature differences and exports them:
 - **Difference Calculation**: Detects differences between armature states
 - **Coordinate Space**: Converts coordinate spaces correctly for accurate results
 
+## Screenshots
+
+Blender 5.3, sidebar tab **Nyarc VRCat Tools**.
+
+| Quick Access and sections | Pose Mode Bone Editor | Pose History |
+|---|---|---|
+| <img src="docs/screenshots/01_overview.png" alt="Quick Access armature picker and closed sections" width="280"> | <img src="docs/screenshots/02_pose_mode_bone_editor.png" alt="Pose Mode Bone Editor" width="280"> | <img src="docs/screenshots/04_pose_history.png" alt="Pose History entries" width="280"> |
+| **Transform Presets** | **Armature Diff Export** | **Clean Export** |
+| <img src="docs/screenshots/03_transform_presets.png" alt="Transform Presets list" width="280"> | <img src="docs/screenshots/05_armature_diff_export.png" alt="Armature Diff Export" width="280"> | <img src="docs/screenshots/06_clean_export.png" alt="Clean Export preview and buttons" width="280"> |
+| **Shape Key Transfer** | **Mirror Flip** | **Companion Tools** |
+| <img src="docs/screenshots/07_shape_key_transfer.png" alt="Shape Key Transfer in Multi-Target Mode" width="280"> | <img src="docs/screenshots/08_mirror_flip.png" alt="Mirror Flip Tools" width="280"> | <img src="docs/screenshots/09_companion_tools.png" alt="Details and Companion Tools" width="280"> |
+
 ## Installation
 
 ### Automatic (Recommended)

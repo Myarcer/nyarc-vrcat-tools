@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
-## v0.3.1 (2026-12-03)
+## v0.3.1 (2026-12-04)
 
 ### Bone Tools
 * feat(pose-history): the save preset button of each Pose History entry now opens a menu with 3 directions. "Historical to Current Rest Pose" is the old export. "Current Rest Pose to Historical" gives a preset that does the same as Load of that entry. "Only This Pose" saves only the pose that this Apply as Rest Pose step applied, without later steps. The name dialog shows the direction and a default name for it.
