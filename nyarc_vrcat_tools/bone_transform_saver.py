@@ -51,7 +51,7 @@ except ImportError:
 
 # Import modularized diff export operator
 try:
-    from .bone_transforms.io.diff_export import ARMATURE_OT_export_armature_diff
+    from .bone_transforms.armature_diff import ARMATURE_OT_export_armature_diff
     DIFF_EXPORT_AVAILABLE = True
 except ImportError:
     DIFF_EXPORT_AVAILABLE = False
@@ -77,7 +77,6 @@ except ImportError:
 from .bone_transforms.flatten import (
     flatten_bone_transforms_for_save,
     prepare_bones_for_flattened_load,
-    restore_original_inherit_scales
 )
 from .bone_transforms.unit_scale import SOURCE_WORLD_SCALE_KEY, armature_world_scale
 
@@ -97,7 +96,7 @@ except ImportError:
     print("Warning: bone_transforms.operators.pose_mode not available")
 
 try:
-    from .bone_transforms.operators.inherit_scale import ARMATURE_OT_toggle_inherit_scale
+    from .bone_transforms.inherit_scale import ARMATURE_OT_toggle_inherit_scale
     INHERIT_SCALE_OPERATOR_AVAILABLE = True
 except ImportError:
     INHERIT_SCALE_OPERATOR_AVAILABLE = False

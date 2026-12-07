@@ -6,8 +6,6 @@ from ...core.registry import try_import_module
 # Import save/load operators from the main saver module
 saver_module, SAVER_AVAILABLE = try_import_module('nyarc_vrcat_tools.bone_transform_saver', 'bone_transform_saver')
 
-# Import diff export operator from io module  
-diff_export_module, DIFF_EXPORT_AVAILABLE = try_import_module('nyarc_vrcat_tools.bone_transforms.io.diff_export', 'bone_transforms.io.diff_export')
 
 SAVE_LOAD_CLASSES = []
 
@@ -57,9 +55,5 @@ if SAVER_AVAILABLE:
 else:
     print("[DEBUG] save_load.py - bone_transform_saver not available")
 
-# Add diff export operator
-if DIFF_EXPORT_AVAILABLE and hasattr(diff_export_module, 'ARMATURE_OT_export_armature_diff'):
-    SAVE_LOAD_CLASSES.append(diff_export_module.ARMATURE_OT_export_armature_diff)
-    print(f"[DEBUG] save_load.py - added export_armature_diff operator")
 
 print(f"[DEBUG] save_load.py - total classes: {len(SAVE_LOAD_CLASSES)}")

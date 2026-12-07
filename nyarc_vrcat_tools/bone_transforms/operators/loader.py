@@ -46,10 +46,7 @@ except ImportError:
     print("Warning: bone_mapper not available, using exact matching only")
 
 # Import inheritance flattening utilities (HARD DEPENDENCY)
-from ..flatten import (
-    prepare_bones_for_flattened_load,
-    restore_original_inherit_scales
-)
+from ..flatten import prepare_bones_for_flattened_load
 from ..unit_scale import preset_location_factor
 
 def load_bone_transforms_internal(context, armature, preset_data, operator_self):

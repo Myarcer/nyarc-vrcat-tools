@@ -25,7 +25,7 @@ from ..diff_export.transforms_diff import (
 
 # Import inherit scale functions  
 try:
-    from .inherit_scale import update_inherit_scale_warning
+    from ..inherit_scale import update_inherit_scale_warning
     INHERIT_SCALE_AVAILABLE = True
 except ImportError:
     INHERIT_SCALE_AVAILABLE = False

@@ -63,7 +63,7 @@ def draw_pose_controls_ui(layout, context, props):
     if armature:
         try:
             # Import the update function
-            from ..operators.inherit_scale import update_inherit_scale_warning, get_inherit_scale_warning
+            from ..inherit_scale import update_inherit_scale_warning, get_inherit_scale_warning
             update_inherit_scale_warning(armature)
         except Exception as e:
             print(f"Error initializing inherit scale warning: {e}")
@@ -72,7 +72,7 @@ def draw_pose_controls_ui(layout, context, props):
     show_warning = False
     if armature:
         try:
-            from ..operators.inherit_scale import get_inherit_scale_warning
+            from ..inherit_scale import get_inherit_scale_warning
             show_warning = get_inherit_scale_warning(armature)
             # DEBUG: Disabled for cleaner console output
             # print(f"DEBUG UI: Checking warning for '{armature.name}': {show_warning}")

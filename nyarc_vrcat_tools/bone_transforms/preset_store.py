@@ -6,6 +6,11 @@ import json
 import os
 import platform
 import subprocess
+from collections.abc import Mapping
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .props import BoneProps
 
 def get_presets_directory():
     """Get the presets directory path (creates if it doesn't exist)"""
@@ -67,7 +72,7 @@ def get_available_presets():
     
     return presets
 
-def sync_preset_list(props, names=None):
+def sync_preset_list(props: "BoneProps", names: list[str] | None = None) -> bool:
     """Make props.bone_preset_list match the preset files on disk. Return True if it changed."""
     if names is None:
         names = get_available_presets()
@@ -121,7 +126,7 @@ def stop_preset_watch():
     if bpy.app.timers.is_registered(_watch_presets_folder):
         bpy.app.timers.unregister(_watch_presets_folder)
 
-def save_preset_to_file(preset_name, preset_data):
+def save_preset_to_file(preset_name: str, preset_data: Mapping[str, object]) -> str:
     """Save preset data to file"""
     presets_dir = get_presets_directory()
     
