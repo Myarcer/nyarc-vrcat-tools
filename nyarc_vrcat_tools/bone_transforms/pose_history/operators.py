@@ -7,8 +7,8 @@ from bpy.props import StringProperty, EnumProperty
 import json
 import os
 from mathutils import Vector, Quaternion
-from ..utils.unit_scale import SOURCE_WORLD_SCALE_KEY, armature_world_scale
-from ..presets.manager import sync_preset_list
+from ..unit_scale import SOURCE_WORLD_SCALE_KEY, armature_world_scale
+from ..preset_store import sync_preset_list
 
 # Import pose history functions from main __init__.py
 try:

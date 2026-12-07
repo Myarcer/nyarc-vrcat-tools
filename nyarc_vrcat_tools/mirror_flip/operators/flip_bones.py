@@ -7,7 +7,7 @@ from bpy.props import BoolProperty, EnumProperty
 
 from ..utils.bone_mirroring import (
     axis_index, edit_armature, is_pose_bone_selected, mirror_bones, mirror_frame)
-from ..utils.naming import flip_side_name
+from ..naming import flip_side_name
 
 
 class ARMATURE_OT_flip_bones(Operator):

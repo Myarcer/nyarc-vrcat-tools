@@ -2,7 +2,37 @@
 # Information about all tools and integration with other VRChat workflow tools
 
 import bpy
+from bpy.props import BoolProperty
 from bpy.types import Operator
+
+
+class DetailsProps:
+    """Details part of NyarcToolsProperties"""
+
+    bone_details_show_ui: BoolProperty(
+        name="Show Details & Companion Tools",
+        description="Show/hide Details and Companion Tools information panel",
+        default=False
+    )
+
+    details_deprecated_show: BoolProperty(
+        name="Show Deprecated Tools",
+        description="Expand/collapse the list of tools that are no longer developed",
+        default=False
+    )
+
+    details_companion_show: BoolProperty(
+        name="Show Companion Tools",
+        description="Expand/collapse the Recommended Companion Tools section",
+        default=False
+    )
+
+    details_workflow_show: BoolProperty(
+        name="Show Integration Workflow",
+        description="Expand/collapse the Integration Workflow section",
+        default=False
+    )
+
 
 class INFO_OT_open_documentation(Operator):
     """Open VRCat Avatar Tools documentation"""
@@ -156,6 +186,10 @@ def draw_details_ui(layout, context, props):
         error_box.label(text="Details & Companion Tools (Error)", icon='ERROR')
         error_box.label(text=f"UI Error: {str(e)}", icon='INFO')
         print(f"Details UI Error: {e}")
+
+
+def draw_ui(layout, context):
+    draw_details_ui(layout, context, context.scene.nyarc_tools_props)
 
 
 # Operator classes for registration

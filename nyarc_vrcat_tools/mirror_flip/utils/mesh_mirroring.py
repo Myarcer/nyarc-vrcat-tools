@@ -3,7 +3,7 @@
 import numpy as np
 
 from .bone_mirroring import axis_index
-from .naming import flip_side_name, add_side_to_name
+from ..naming import flip_side_name, add_side_to_name
 
 # Bones get new mirror bones only when mesh has larger weights on them.
 # Weight paint often leaves smaller traces on bones that do not move mesh.
@@ -108,7 +108,7 @@ def mirrored_object_name(mesh_obj, armature_obj, axis):
     if abs(middle) <= max(size * 1e-3, 1e-7):
         return None
     # Copy lies across mirror plane from source.
-    return add_side_to_name(mesh_obj.name, middle < 0.0, axis)
+    return add_side_to_name(mesh_obj.name, positive_side=middle < 0.0, axis=axis)
 
 
 def remap_vertex_groups(mesh_obj, mapping):

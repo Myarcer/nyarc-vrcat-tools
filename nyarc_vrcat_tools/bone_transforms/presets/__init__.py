@@ -1,7 +1,7 @@
 # Preset Management Module
 # Handles saving, loading, listing, and deleting bone transform presets
 
-from .manager import (
+from ..preset_store import (
     get_available_presets,
     save_preset_to_file,
     load_preset_from_file,

@@ -3,7 +3,7 @@
 
 import bpy
 from bpy.types import Operator
-from .manager import get_available_presets, open_presets_folder, get_presets_directory, sync_preset_list
+from ..preset_store import get_available_presets, open_presets_folder, get_presets_directory, sync_preset_list
 
 def validate_scroll_position(props):
     """Ensure scroll position is valid for current preset count"""

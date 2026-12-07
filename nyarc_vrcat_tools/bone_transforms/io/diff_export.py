@@ -13,8 +13,8 @@ import os
 from bpy.types import Operator
 from bpy.props import StringProperty
 
-from ..utils.unit_scale import SOURCE_WORLD_SCALE_KEY, armature_world_scale
-from ..presets.manager import sync_preset_list
+from ..unit_scale import SOURCE_WORLD_SCALE_KEY, armature_world_scale
+from ..preset_store import sync_preset_list
 
 # Import modularized calculations
 try:

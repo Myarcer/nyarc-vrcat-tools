@@ -6,7 +6,7 @@ from contextlib import contextmanager
 import bpy
 from mathutils import Matrix
 
-from .naming import flip_side_name, add_side_to_name
+from ..naming import flip_side_name, add_side_to_name
 
 # Centre bones lie within tolerance of mirror plane. Tolerance is part of bone length.
 _CENTRE_TOLERANCE = 1e-3
@@ -88,7 +88,7 @@ def mirror_bones(armature_obj, names, axis='X', overwrite=False, whole_chains=Fa
             head, tail = side_coordinates(bone)
             # Mirror bone lies across mirror plane from source bone.
             positive = (head + tail) < 0.0
-        return add_side_to_name(bone.name, positive, axis)
+        return add_side_to_name(bone.name, positive_side=positive, axis=axis)
 
     def side_of_mirror_parent(bone):
         """Chains without side names keep one side marker, also when they cross mirror plane."""
@@ -97,7 +97,7 @@ def mirror_bones(armature_obj, names, axis='X', overwrite=False, whole_chains=Fa
             return None
         target = mapping.get(parent.name)
         for positive in (True, False):
-            if target == add_side_to_name(parent.name, positive, axis):
+            if target == add_side_to_name(parent.name, positive_side=positive, axis=axis):
                 return positive
         return None
 

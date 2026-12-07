@@ -33,7 +33,7 @@ except ImportError:
 
 # Import flattening system for inheritance cascade prevention
 try:
-    from ..utils.inheritance_flattening import flatten_bone_transforms_for_save
+    from ..flatten import flatten_bone_transforms_for_save
     FLATTENING_AVAILABLE = True
 except ImportError:
     FLATTENING_AVAILABLE = False

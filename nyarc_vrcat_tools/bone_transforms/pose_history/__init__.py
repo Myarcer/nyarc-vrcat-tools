@@ -12,7 +12,7 @@ from .metadata_storage import VRCATMetadataStorage, get_metadata_manager, has_sh
 from .migration import migrate_armature_pose_history, check_migration_needed
 
 # Import flattening system (HARD DEPENDENCY)
-from ..utils.inheritance_flattening import (
+from ..flatten import (
     flatten_bone_transforms_for_save,
     prepare_bones_for_flattened_load,
     restore_original_inherit_scales

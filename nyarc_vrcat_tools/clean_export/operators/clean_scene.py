@@ -17,7 +17,7 @@ from bpy_extras.io_utils import ExportHelper
 from bpy.props import StringProperty
 
 from ..utils.name_cleaner import strip_numeric_suffix
-from ...bone_transforms.utils.unit_scale import armature_world_scale
+from ...bone_transforms.unit_scale import armature_world_scale
 
 # Pose history keeps its data on a hidden mesh with an Armature modifier.
 # That mesh must not go into the exported avatar.

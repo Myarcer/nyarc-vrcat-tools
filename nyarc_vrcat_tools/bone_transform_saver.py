@@ -74,12 +74,12 @@ except ImportError:
     print("Warning: bone_head_tail_utils not available")
 
 # Import inheritance flattening utilities (HARD DEPENDENCY)
-from .bone_transforms.utils.inheritance_flattening import (
+from .bone_transforms.flatten import (
     flatten_bone_transforms_for_save,
     prepare_bones_for_flattened_load,
     restore_original_inherit_scales
 )
-from .bone_transforms.utils.unit_scale import SOURCE_WORLD_SCALE_KEY, armature_world_scale
+from .bone_transforms.unit_scale import SOURCE_WORLD_SCALE_KEY, armature_world_scale
 
 # Import modularized operators
 try:

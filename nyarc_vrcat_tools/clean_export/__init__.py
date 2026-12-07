@@ -20,7 +20,7 @@ MODULE_INFO = {
 }
 
 
-def register_module():
+def register():
     """Register all clean_export module components."""
     print("Registering clean_export module...")
     for cls in operator_classes:
@@ -31,7 +31,7 @@ def register_module():
     print("[OK] Clean Export module registered")
 
 
-def unregister_module():
+def unregister():
     """Unregister all clean_export module components."""
     for cls in reversed(operator_classes):
         try:

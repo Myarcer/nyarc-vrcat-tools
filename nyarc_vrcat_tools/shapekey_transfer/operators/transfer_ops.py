@@ -435,7 +435,7 @@ class MESH_OT_transfer_shape_key(Operator):
                 # Schedule weight paint mode entry via timer (avoids context issues from sidebar panel)
                 print(f"[DEBUG] Scheduling Weight Paint mode entry via timer...")
                 try:
-                    from ... import schedule_enter_weight_paint
+                    from ..props import schedule_enter_weight_paint
                     schedule_enter_weight_paint(target_for_paint, vgroup_name)
                     self.report({'INFO'}, f"Transfer complete — entering Weight Paint mode to edit mask")
                 except Exception as e:

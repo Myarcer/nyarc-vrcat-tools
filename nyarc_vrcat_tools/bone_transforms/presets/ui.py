@@ -4,7 +4,7 @@
 import bpy
 import json
 import os
-from .manager import get_available_presets
+from ..preset_store import get_available_presets
 from ..operators.loader import preset_has_precision_data
 from .merge import draw_merge_ui
 

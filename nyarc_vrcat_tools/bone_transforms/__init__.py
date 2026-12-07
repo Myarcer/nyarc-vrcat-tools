@@ -20,7 +20,7 @@ ui_module, UI_AVAILABLE = try_import_module('nyarc_vrcat_tools.bone_transforms.u
 presets_module, PRESETS_AVAILABLE = try_import_module('nyarc_vrcat_tools.bone_transforms.presets', 'bone_transforms.presets')
 pose_history_module, POSE_HISTORY_AVAILABLE = try_import_module('nyarc_vrcat_tools.bone_transforms.pose_history', 'bone_transforms.pose_history')
 
-def register_module():
+def register():
     """Register the bone transforms module"""
     import bpy
     
@@ -92,7 +92,7 @@ def register_module():
     registry = ModuleRegistry.get_instance()
     registry.register_module(MODULE_INFO)
 
-def unregister_module():
+def unregister():
     """Unregister the bone transforms module"""
     import bpy
 
@@ -119,3 +119,7 @@ def unregister_module():
     # Also unregister from registry
     registry = ModuleRegistry.get_instance()
     registry.unregister_module('bone_transforms')
+
+def draw_ui(layout, context):
+    from .ui.panels import draw_ui as _draw
+    _draw(layout, context)

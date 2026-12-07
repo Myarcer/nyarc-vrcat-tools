@@ -34,13 +34,13 @@ from mathutils import Matrix, Vector, Quaternion
 from bpy.types import Operator, PropertyGroup
 from bpy.props import StringProperty, IntProperty, EnumProperty, CollectionProperty
 
-from .manager import (
+from ..preset_store import (
     sync_preset_list,
     load_preset_from_file,
     save_preset_to_file,
     get_presets_directory,
 )
-from ..utils.unit_scale import SOURCE_WORLD_SCALE_KEY, unit_factor
+from ..unit_scale import SOURCE_WORLD_SCALE_KEY, unit_factor
 
 
 def _read_step(bone_data, location_factor=1.0):
