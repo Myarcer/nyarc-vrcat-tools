@@ -8,7 +8,7 @@ import numpy as np
 from bpy.types import ArmatureModifier, Context, Mesh, Object, Operator
 from numpy.typing import NDArray
 
-from ..common import OpResult, armature_data, nyarc_props
+from ..common import OpResult, armature_data, nyarc_props, scene_of
 from .pose_history import is_history_mesh, save_pose_history_snapshot
 
 
@@ -90,6 +90,25 @@ def _bake(context: Context, armature: Object, obj: Object) -> None:
         mesh.update()
 
 
+def _bake_all(context: Context, armature: Object, meshes: list[Object]) -> None:
+    # Blender does not evaluate objects in a collection that is off in viewports.
+    # So those collections turn on for the bake.
+    scene = scene_of(context)
+    off = [
+        collection
+        for collection in scene.collection.children_recursive
+        if collection.hide_viewport and any(obj.name in collection.all_objects for obj in meshes)
+    ]
+    try:
+        for collection in off:
+            collection.hide_viewport = False
+        for obj in meshes:
+            _bake(context, armature, obj)
+    finally:
+        for collection in off:
+            collection.hide_viewport = True
+
+
 def apply_rest_pose(context: Context, armature: Object, op: Operator) -> OpResult:
     """Bake the pose into every skinned mesh, then make it the rest pose. Ends in Object mode."""
     meshes = _skinned_meshes(context, armature)
@@ -113,8 +132,7 @@ def apply_rest_pose(context: Context, armature: Object, op: Operator) -> OpResul
     props = nyarc_props(context)
     if props.pose_history_enabled and save_pose_history_snapshot(armature, "Pose", "before_apply_rest"):
         op.report({"INFO"}, "Pose history auto-saved before applying rest pose")
-    for obj in meshes:
-        _bake(context, armature, obj)
+    _bake_all(context, armature, meshes)
     bpy.ops.pose.select_all(action="SELECT")
     # With selected=False every bone moves, also hidden ones, and each pose goes back to identity.
     bpy.ops.pose.armature_apply(selected=False)
