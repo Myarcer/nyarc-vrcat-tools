@@ -22,7 +22,7 @@ _NOISE = 1e-6
 @dataclass(frozen=True)
 class _RestBone:
     # Rest matrix relative to the parent, as the bone inherits it.
-    relative: Matrix
+    local_rest: Matrix
     parent: str | None
     inherit_scale: InheritScale
     length: float
@@ -98,7 +98,7 @@ def _clean(value: float, exact: float) -> float:
 
 def _change(base: _RestBone, target: _RestBone) -> _Change | None:
     """How target differs from base: only in length, in its relative matrix, or not at all."""
-    worst = max(abs(base.relative[i][j] - target.relative[i][j]) for i in range(4) for j in range(4))
+    worst = max(abs(base.local_rest[i][j] - target.local_rest[i][j]) for i in range(4) for j in range(4))
     old, new = base.length, target.length
     if min(old, new) > 0:
         length_changed = max(old, new) / min(old, new) - 1.0 > 0.005
@@ -108,7 +108,7 @@ def _change(base: _RestBone, target: _RestBone) -> _Change | None:
         return None
     if worst < 0.005 and abs(old - new) > 0.001:
         return _LengthOnly(new / old if old > 0 else 1.0)
-    location, rotation, scale = (base.relative.inverted() @ target.relative).decompose()
+    location, rotation, scale = (base.local_rest.inverted() @ target.local_rest).decompose()
     rot = [v if abs(v) > _NOISE else 0.0 for v in (rotation.w, rotation.x, rotation.y, rotation.z)]
     if all(abs(v) < _NOISE for v in rot[1:]):
         rot = [1.0, 0.0, 0.0, 0.0]
