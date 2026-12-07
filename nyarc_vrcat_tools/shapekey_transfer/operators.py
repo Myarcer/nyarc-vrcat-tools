@@ -189,13 +189,10 @@ class MESH_OT_batch_transfer_shape_keys(_KeyFlags, Operator):
             _clear_colors(target)
         if not props.get_selected_shape_keys():
             return "No shape keys selected"
-        robust_on = props.shapekey_use_robust_transfer
-        if robust_on and not robust.DEPENDENCIES_AVAILABLE:
-            # The meshes get their bind preparation before the dependency check, and its modifiers stay.
-            for obj in (source, *targets):
-                prepare_for_bind(obj)
-            return "Robust transfer dependencies not installed. Click 'Install Dependencies' button."
-        return targets if robust_on else self._in_view_layer(context, source, targets)
+        if not props.shapekey_use_robust_transfer:
+            return self._in_view_layer(context, source, targets)
+        missing = "Robust transfer dependencies not installed. Click 'Install Dependencies' button."
+        return targets if robust.DEPENDENCIES_AVAILABLE else missing
 
     def _in_view_layer(self, context: Context, source: Object, targets: list[Object]) -> list[Object] | str:
         if error := _view_layer_error(context, (source,)):
