@@ -13,6 +13,7 @@ from .masks import mask_name
 from .props import (
     Editing,
     ShapeKeyProps,
+    ShapeKeySelectionItem,
     dropdown_and_list,
     edit_state,
     picked_key,
@@ -34,16 +35,19 @@ def _key_status(props: ShapeKeyProps, name: str) -> Literal["all", "some", "none
 class SHAPEKEY_UL_selection_list(UIList):
     """UI List for scrollable shape key selection"""
 
-    def draw_item(  # pyright: ignore[reportIncompatibleMethodOverride] -- Blender passes arguments by position
+    def draw_item(  # noqa: PLR0913 -- Blender fixes the parameters of draw_item
         self,
         context: Context,
         layout: UILayout,
-        _data: object,
-        item: Any,
-        _icon: object,
-        _active_data: object,
-        _active_property: object,
+        data: Any | None,
+        item: Any | None,
+        icon: int | None,
+        active_data: Any,
+        active_property: str | None,
+        index: int | None = 0,
+        flt_flag: int | None = 0,
     ) -> None:
+        assert isinstance(item, ShapeKeySelectionItem)
         if self.layout_type == "GRID":
             layout.alignment = "CENTER"
             layout.prop(item, "selected", text="", emboss=False)
