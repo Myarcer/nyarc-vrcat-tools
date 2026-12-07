@@ -1,11 +1,11 @@
 # Shape Key Transfer: copy shape keys from one mesh to others with Surface Deform or Robust Transfer.
 
 from ..common import register_classes, unregister_classes
-from .operators import CLASSES as OPERATORS
-from .operators import register_handlers, unregister_handlers
+from .ops import CLASSES as OPERATORS
+from .ops import register_handlers, unregister_handlers
+from .panel import SHAPEKEY_UL_selection_list
+from .panel import draw_ui as draw_ui
 from .props import cancel_timers
-from .ui import SHAPEKEY_UL_selection_list
-from .ui import draw_ui as draw_ui
 
 _CLASSES = (*OPERATORS, SHAPEKEY_UL_selection_list)
 

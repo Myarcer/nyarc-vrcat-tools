@@ -8,8 +8,8 @@ from typing import Any
 from bpy.types import Context, Object, UILayout, UIList
 
 from ..common import Icon, nyarc_props, set_op_props
+from .history import get_pose_history_list, has_shape_key_pose_history
 from .inherit_scale import has_mixed_inherit_scale
-from .pose_history import get_pose_history_list, has_shape_key_pose_history
 from .preset_merge import draw_merge_ui
 from .preset_store import is_diff_preset, load_preset_from_file, preset_path
 from .props import BoneProps, PresetListItem

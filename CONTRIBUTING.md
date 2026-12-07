@@ -63,7 +63,7 @@ nyarc_vrcat_tools/
 ├── __init__.py                 # bl_info, main panel, register() and unregister()
 ├── props.py                    # NyarcToolsProperties at scene.nyarc_tools_props
 ├── common.py                   # Typed helpers that every tool uses
-├── clean_export.py             # Export Clean FBX and Export Scene
+├── export_clean.py             # Clean Export: Export Clean FBX and Export Scene
 ├── details_companion_tools.py  # Details & Companion Tools section
 ├── bone_transforms/            # Pose Mode Bone Editor: pose mode, presets, merge, bone names,
 │                               # Apply as Rest, inherit scale, diff export, pose history
@@ -78,6 +78,7 @@ nyarc_vrcat_tools/
 - **Strict types**: declare each Blender property twice, plain type under `if TYPE_CHECKING:` and `bpy.props.X(...)` under `else:`. Use a union or `Literal` with `match` for state that has variants.
 - **Visible errors**: no `print`, no `except Exception`. Catch the exception of one named call and tell the user with `self.report`.
 - **Compatibility**: keep operator `bl_idname`s, scene property names and enum item order. Old presets and old `.blend` files must still load.
+- **Updates over old installs**: Blender's Install keeps old files in the addon folder. Never name a new module like a package folder of an older release (`clean_export/`, `bone_transforms/pose_history/`, `bone_transforms/ui/`, `shapekey_transfer/ui/`, `shapekey_transfer/operators/` and others): the old folder wins and the addon fails to enable.
 
 ## Testing
 

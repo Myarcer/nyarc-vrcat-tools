@@ -3,7 +3,7 @@
 from bpy.types import Context, UILayout
 
 from ..common import register_classes, unregister_classes
-from . import apply_rest, armature_diff, inherit_scale, pose_history, pose_mode, preset_merge, preset_ops, ui
+from . import apply_rest, armature_diff, history, inherit_scale, panel, pose_mode, preset_merge, preset_ops
 from .preset_store import start_preset_watch, stop_preset_watch
 
 _CLASSES = (
@@ -11,9 +11,9 @@ _CLASSES = (
     *preset_ops.CLASSES,
     *apply_rest.CLASSES,
     *inherit_scale.CLASSES,
-    *pose_history.CLASSES,
+    *history.CLASSES,
     armature_diff.ARMATURE_OT_export_armature_diff,
-    ui.PRESET_UL_list,
+    panel.PRESET_UL_list,
     *preset_merge.CLASSES,
 )
 
@@ -32,4 +32,4 @@ def unregister() -> None:
 
 
 def draw_ui(layout: UILayout, context: Context) -> None:
-    ui.draw_ui(layout, context)
+    panel.draw_ui(layout, context)

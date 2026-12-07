@@ -8,7 +8,7 @@ import bpy
 from bpy.types import Context, Object, PropertyGroup
 
 from ..common import Items, armature_poll
-from .pose_history import has_shape_key_pose_history
+from .history import has_shape_key_pose_history
 
 
 def armature_op(name: str) -> Callable[..., set[str]]:

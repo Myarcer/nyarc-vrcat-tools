@@ -26,7 +26,7 @@ from collections.abc import Callable
 import bpy
 from bpy.types import Context, UILayout
 
-from . import bone_transforms, clean_export, details_companion_tools, mirror_flip, shapekey_transfer
+from . import bone_transforms, details_companion_tools, export_clean, mirror_flip, shapekey_transfer
 from .common import (
     Icon,
     add_scene_pointer,
@@ -42,12 +42,12 @@ from .props import NyarcToolsProperties
 _SECTIONS: tuple[tuple[str, str, Icon, Callable[[UILayout, Context], None]], ...] = (
     ("shapekey_show_ui", "Shape Key Transfer", "SHAPEKEY_DATA", shapekey_transfer.draw_ui),
     ("bone_show_ui", "Pose Mode Bone Editor", "POSE_HLT", bone_transforms.draw_ui),
-    ("clean_export_show_ui", "Clean Export", "EXPORT", clean_export.draw_ui),
+    ("clean_export_show_ui", "Clean Export", "EXPORT", export_clean.draw_ui),
     ("mirror_flip_show_ui", "Mirror Flip Tools", "MOD_MIRROR", mirror_flip.draw_ui),
 )
 
 # Registration order. Unregister runs in reverse.
-_TOOLS = (shapekey_transfer, bone_transforms, details_companion_tools, mirror_flip, clean_export)
+_TOOLS = (shapekey_transfer, bone_transforms, details_companion_tools, mirror_flip, export_clean)
 
 
 class VIEW3D_PT_nyarc_tools_manager(bpy.types.Panel):

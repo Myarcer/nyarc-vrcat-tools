@@ -9,7 +9,7 @@ from bpy.types import ArmatureModifier, Context, Mesh, Object, Operator
 from numpy.typing import NDArray
 
 from ..common import OpResult, armature_data, foreach_get, foreach_set, nyarc_props, scene_of
-from .pose_history import is_history_mesh, save_pose_history_snapshot
+from .history import is_history_mesh, save_pose_history_snapshot
 
 
 def _skinned_meshes(context: Context, armature: Object) -> list[Object]:
