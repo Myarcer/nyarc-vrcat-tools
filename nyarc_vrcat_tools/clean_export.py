@@ -233,133 +233,47 @@ class EXPORT_OT_export_clean_fbx(Operator, ExportHelper):  # pyright: ignore[rep
 # to the scene, strips number suffixes from datablock names, saves the file and writes a log.
 # It runs without the addon, so it has its own copy of the suffix rule.
 BOOTSTRAP_SCRIPT = r"""
-import bpy
 import os
 import re
-import sys
 import traceback
 
-LOG_PATH = os.path.join(os.path.dirname(bpy.data.filepath), "clean_export_log.txt")
-_log_lines = []
+import bpy
 
-def log(msg):
-    line = f"[Nyarc Clean Export] {msg}"
-    _log_lines.append(line)
-    print(line)
-
-def flush_log():
-    try:
-        with open(LOG_PATH, "w", encoding="utf-8") as f:
-            f.write("\n".join(_log_lines) + "\n")
-    except Exception as e:
-        print(f"[Nyarc Clean Export] Failed to write log: {e}")
-
+log = [f"Bootstrap started. File: {bpy.data.filepath}", f"Blender version: {bpy.app.version_string}"]
 try:
-    log(f"Bootstrap started. File: {bpy.data.filepath}")
-    log(f"Blender version: {bpy.app.version_string}")
-
-    # --- Stats before ---
-    log(f"Pre-link counts: objects={len(bpy.data.objects)} "
-        f"meshes={len(bpy.data.meshes)} armatures={len(bpy.data.armatures)} "
-        f"materials={len(bpy.data.materials)} scenes={len(bpy.data.scenes)}")
-
-    scene = bpy.context.scene
-    log(f"Active scene: '{scene.name}'")
-    master_coll = scene.collection
-
-    # --- 1. Link orphan objects to master collection ---
-    linked_count = 0
-    already_count = 0
-    for obj in list(bpy.data.objects):
-        if obj.name not in master_coll.objects and not any(
-            obj.name in c.objects for c in bpy.data.collections
-        ):
-            try:
-                master_coll.objects.link(obj)
-                linked_count += 1
-                log(f"  Linked '{obj.name}' ({obj.type}) to scene")
-            except Exception as e:
-                log(f"  FAILED to link '{obj.name}': {e}")
-        else:
-            already_count += 1
-    log(f"Linking done: {linked_count} newly linked, {already_count} already in a collection")
-
-    # --- 2. Strip suffixes ---
-    pattern = re.compile(r"\.\d+$")
-
-    def strip_collection(coll, label):
-        renamed = 0
-        skipped = 0
-        # Build a set of all current names BEFORE any rename so we don't
-        # accidentally consider a name "free" that another item is about to take.
-        existing = {item.name for item in coll}
-        targets = []
-        for item in coll:
-            new_name = pattern.sub("", item.name)
-            if new_name != item.name:
-                targets.append((item, new_name))
-        for item, new_name in targets:
-            if new_name in existing and new_name != item.name:
-                log(f"  [{label}] SKIP '{item.name}' -> '{new_name}' (collision)")
-                skipped += 1
+    for obj in bpy.data.objects:
+        if not obj.users_collection:
+            bpy.context.scene.collection.objects.link(obj)
+            log.append(f"  Linked '{obj.name}' ({obj.type}) to scene")
+    data = bpy.data
+    for label, ids in (("mesh", data.meshes), ("armature_data", data.armatures), ("material", data.materials),
+                       ("action", data.actions), ("object", data.objects), ("collection", data.collections),
+                       ("scene", data.scenes), ("shape_keys", data.shape_keys)):
+        # A name that exists before the renames stays taken, so a rename never takes a name of another
+        # datablock. Shape key datablocks take their clean name without this check.
+        taken = set() if label == "shape_keys" else {item.name for item in ids}
+        for item, clean in [(item, re.sub(r"\.\d+$", "", item.name)) for item in ids]:
+            if clean == item.name:
                 continue
-            existing.discard(item.name)
-            item.name = new_name
-            existing.add(item.name)
-            log(f"  [{label}] '{item.name}' (was suffix-stripped)")
-            renamed += 1
-        return renamed, skipped
-
-    total_renamed = 0
-    for coll, label in (
-        (bpy.data.meshes, "mesh"),
-        (bpy.data.armatures, "armature_data"),
-        (bpy.data.materials, "material"),
-        (bpy.data.actions, "action"),
-        (bpy.data.objects, "object"),
-        (bpy.data.collections, "collection"),
-        (bpy.data.scenes, "scene"),
-    ):
-        try:
-            r, s = strip_collection(coll, label)
-            log(f"{label}: renamed={r} skipped={s}")
-            total_renamed += r
-        except Exception as e:
-            log(f"{label}: ERROR {e}")
-            log(traceback.format_exc())
-
-    # Shape key (Key) datablocks need separate handling because their name
-    # often references the mesh name pattern
-    try:
-        shape_key_renamed = 0
-        for key in bpy.data.shape_keys:
-            new_name = pattern.sub("", key.name)
-            if new_name != key.name:
-                key.name = new_name
-                shape_key_renamed += 1
-        log(f"shape_keys: renamed={shape_key_renamed}")
-    except Exception as e:
-        log(f"shape_keys: ERROR {e}")
-
+            if clean in taken:
+                log.append(f"  [{label}] SKIP '{item.name}' -> '{clean}' (collision)")
+                continue
+            taken.discard(item.name)
+            old, item.name = item.name, clean
+            taken.add(item.name)
+            log.append(f"  [{label}] '{old}' -> '{item.name}'")
     # Bones and vertex groups keep their names. Avatar rigs use names like
     # 'Breast_L.001', and Unity setups and outfits find bones by these names.
-
-    log(f"TOTAL datablock renames: {total_renamed}")
-
-    # --- 3. Save the cleaned file ---
-    try:
-        bpy.ops.wm.save_mainfile()
-        log(f"Saved cleaned file: {bpy.data.filepath}")
-    except Exception as e:
-        log(f"Save failed: {e}")
-
-    log("Bootstrap complete.")
-
-except Exception as e:
-    log(f"FATAL: {e}")
-    log(traceback.format_exc())
+    bpy.ops.wm.save_mainfile()
+    log += [f"Saved cleaned file: {bpy.data.filepath}", "Bootstrap complete."]
+except Exception:
+    log.append(f"FATAL: {traceback.format_exc()}")
 finally:
-    flush_log()
+    text = "".join(f"[Nyarc Clean Export] {line}\n" for line in log)
+    print(text)
+    path = os.path.join(os.path.dirname(bpy.data.filepath), "clean_export_log.txt")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
 """
 
 
