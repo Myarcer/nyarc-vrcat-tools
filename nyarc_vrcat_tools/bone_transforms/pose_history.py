@@ -172,8 +172,12 @@ def _read_entries(obj: Object) -> list[HistoryEntry]:
         if name.startswith("V_"):
             groups.setdefault(name.split("_")[1], []).append(name)
     entries = [entry for names in groups.values() if (entry := _parse_entry(names)) is not None]
-    entries.sort(key=lambda e: int(e["id"]) if e["id"].isdecimal() else 9999)
+    entries.sort(key=_id_number)
     return entries
+
+
+def _id_number(entry: HistoryEntry) -> int:
+    return int(entry["id"]) if entry["id"].isdecimal() else 9999
 
 
 def _create_history_mesh(armature: Object) -> Object:
@@ -225,9 +229,8 @@ def _remove_keys(obj: Object, prefixes: tuple[str, ...]) -> None:
 
 def _drop_old_entries(obj: Object) -> None:
     entries = _read_entries(obj)
-    if len(entries) <= _MAX_ENTRIES:
-        return
-    entries.sort(key=lambda e: e["timestamp"], reverse=True)
+    # Newest first, and entries from the same second sort by id. Entry 1 holds the original pose, so it stays.
+    entries.sort(key=lambda e: (e["id"] == "1", e["timestamp"], _id_number(e)), reverse=True)
     for entry in entries[_MAX_ENTRIES:]:
         _remove_keys(obj, (f"V_{entry['id']}_", f"VRCAT_{entry['id']}_"))
 
@@ -261,7 +264,9 @@ def save_pose_history_snapshot(
     data = base64.b64encode(zlib.compress(json.dumps(payload, separators=(",", ":")).encode())).decode(
         "ascii"
     )
-    entry_id = len(get_pose_history(armature)["entries"]) + 1
+    # After a cleanup the entry count is below the highest id, so only the highest id gives a free one.
+    entries = get_pose_history(armature)["entries"]
+    entry_id = max((int(e["id"]) for e in entries if e["id"].isdecimal()), default=0) + 1
     obj = _find_history_mesh(armature) or _create_history_mesh(armature)
     _reset_history_mesh(obj, armature)
     if not _key_names(obj):
