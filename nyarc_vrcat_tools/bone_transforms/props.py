@@ -141,13 +141,7 @@ class BoneProps:
             name="Show Pose History", description="Show/hide Pose History section in pose mode", default=True
         )
         apply_precision_correction: bpy.props.BoolProperty(
-            name="Apply Precision Correction",
-            description=(
-                "🚨 CRITICAL: Only for EXACT SAME base armature used for diff export! "
-                "Automatically applies precision correction for amateur models "
-                "with mixed inherit scale settings. "
-                "DO NOT use on different armatures - bones will move to wrong absolute positions. "
-                "Only works with original armature used to create the preset"
-            ),
+            name="Apply as Rest Pose after Load",
+            description="After a diff preset loads, apply the loaded pose as the new rest pose",
             default=True,
         )

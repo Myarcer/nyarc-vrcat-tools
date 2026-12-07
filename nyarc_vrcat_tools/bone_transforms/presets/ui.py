@@ -5,7 +5,7 @@ import bpy
 import json
 import os
 from ..preset_store import get_available_presets
-from ..operators.loader import preset_has_precision_data
+from ..operators.loader import is_diff_preset
 from .merge import draw_merge_ui
 
 def has_precision_capable_presets(visible_presets):
@@ -18,7 +18,7 @@ def has_precision_capable_presets(visible_presets):
             if os.path.exists(preset_file):
                 with open(preset_file, 'r') as f:
                     preset_data = json.load(f)
-                    if preset_has_precision_data(preset_data):
+                    if is_diff_preset(preset_data):
                         return True
         except:
             continue
@@ -33,7 +33,7 @@ def preset_has_precision_data_by_name(preset_name):
         if os.path.exists(preset_file):
             with open(preset_file, 'r') as f:
                 preset_data = json.load(f)
-                return preset_has_precision_data(preset_data) and preset_data.get('diff_export', False)
+                return is_diff_preset(preset_data)
     except:
         pass
     return False
@@ -107,26 +107,12 @@ def draw_presets_ui(layout, context, props):
                                                 text="", icon='X')
                 delete_op.preset_name = selected_preset
 
-                # Precision correction options (only if selected preset has precision data)
+                # Apply as Rest Pose option (only for diff presets)
                 if has_precision_capable_presets([selected_preset]):
                     preset_box.separator()
                     precision_box = preset_box.box()
-                    precision_box.label(text="Precision Options:", icon='MODIFIER_DATA')
-                    precision_row = precision_box.row()
-                    precision_row.prop(props, "apply_precision_correction",
-                                      text="Apply Precision Correction")
-                    info_row = precision_box.row()
-                    info_row.scale_y = 0.8
-                    if props.apply_precision_correction:
-                        info_row.label(text="ENABLED - Only use with SAME base armature as diff export!", icon='ERROR')
-                        warning_row = precision_box.row()
-                        warning_row.scale_y = 0.7
-                        warning_row.label(text="WIP: Precision correction is broken - do not use!", icon='ERROR')
-                    else:
-                        info_row.label(text="Precision correction disabled - may have small offsets", icon='INFO')
-                        warning_row = precision_box.row()
-                        warning_row.scale_y = 0.7
-                        warning_row.label(text="WIP: Precision correction is broken - feature under development", icon='ERROR')
+                    precision_box.label(text="Diff Preset Options:", icon='MODIFIER_DATA')
+                    precision_box.row().prop(props, "apply_precision_correction")
 
         # Preset folder management
         preset_box.separator()

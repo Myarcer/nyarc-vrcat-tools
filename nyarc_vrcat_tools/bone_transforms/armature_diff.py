@@ -2,7 +2,7 @@
 # The preset holds pose transforms, so the normal preset loader moves a third rig the same way.
 
 from dataclasses import dataclass
-from typing import Literal, NotRequired
+from typing import Literal
 
 import bpy
 from bpy.types import ArmatureModifier, Context, EditBone, Object, Operator, ViewLayer
@@ -47,10 +47,6 @@ class _Moved:
 
 _Change = _LengthOnly | _Moved
 _Rig = dict[str, _RestBone]
-
-
-class _DiffBone(BoneTransform):
-    precision_data: NotRequired[dict[str, list[float]]]
 
 
 @dataclass(frozen=True)
@@ -159,7 +155,9 @@ def _moved_scale(name: str, change: _Moved, base: _RestBone, target: _RestBone, 
     return [x, y, z]
 
 
-def _entry(name: str, base: _RestBone, target: _Rig, out: dict[str, _DiffBone], xz: _XZ) -> _DiffBone | None:
+def _entry(
+    name: str, base: _RestBone, target: _Rig, out: dict[str, BoneTransform], xz: _XZ
+) -> BoneTransform | None:
     bone = target[name]
     match _change(base, bone):
         case None:
@@ -192,7 +190,7 @@ def _entry(name: str, base: _RestBone, target: _Rig, out: dict[str, _DiffBone], 
             }
 
 
-def _inherited_location(name: str, entry: _DiffBone, out: dict[str, _DiffBone], base: _Rig) -> bool:
+def _inherited_location(name: str, entry: BoneTransform, out: dict[str, BoneTransform], base: _Rig) -> bool:
     """True when the location only shows how a scaled parent moved the bone in Edit mode.
 
     The pose moves the bone that way by itself.
@@ -212,40 +210,13 @@ def _inherited_location(name: str, entry: _DiffBone, out: dict[str, _DiffBone], 
     return False
 
 
-_FINGER_PARENTS = {
-    f"{finger}_Proximal_{side[0]}": f"{side} wrist"
-    for side in ("Left", "Right")
-    for finger in ("Index", "Middle", "Ring", "Little", "Thumb")
-}
-
-
-def _precision_data(name: str, rig: _Rig) -> dict[str, list[float]] | None:
-    """Target head and tail of a NONE finger under a FULL hand or wrist bone."""
-    bone = rig[name]
-    finger_parent = _FINGER_PARENTS.get(name)
-    parent = finger_parent if finger_parent in rig else bone.parent
-    if bone.inherit_scale != "NONE" or parent not in rig or rig[parent].inherit_scale != "FULL":
-        return None
-    if not any(k in parent.lower() for k in ("hand", "wrist")):
-        return None
-    head, tail = bone.absolute.translation, bone.tail()
-    return {
-        "target_head_position": [head.x, head.y, head.z],
-        "target_tail_position": [tail.x, tail.y, tail.z],
-    }
-
-
-def diff_bones(base: _Rig, target: _Rig, xz: _XZ) -> dict[str, _DiffBone]:
+def diff_bones(base: _Rig, target: _Rig, xz: _XZ) -> dict[str, BoneTransform]:
     """Pose transforms that move base rest bones to target rest bones, in target bone order."""
-    out: dict[str, _DiffBone] = {}
+    out: dict[str, BoneTransform] = {}
     for name in target:
         entry = _entry(name, base[name], target, out, xz) if name in base else None
-        if entry is None:
-            continue
-        precision = _precision_data(name, target)
-        if precision is not None:
-            entry["precision_data"] = precision
-        out[name] = entry
+        if entry is not None:
+            out[name] = entry
     for name, entry in out.items():
         if _inherited_location(name, entry, out, base):
             entry["location"] = [0.0, 0.0, 0.0]
@@ -271,7 +242,7 @@ class _Refused(Exception):
 
 def _diff(
     context: Context, original: Object | None, modified: Object | None, name: str
-) -> dict[str, _DiffBone]:
+) -> dict[str, BoneTransform]:
     if original is None or modified is None:
         which = "original/base" if original is None else "modified"
         raise _Refused("ERROR", f"Please select the {which} armature")
@@ -292,7 +263,7 @@ def _diff(
 
 
 def _preset(
-    name: str, original: Object, modified: Object, bones: dict[str, _DiffBone], frame: int
+    name: str, original: Object, modified: Object, bones: dict[str, BoneTransform], frame: int
 ) -> dict[str, object]:
     return {
         "name": name,

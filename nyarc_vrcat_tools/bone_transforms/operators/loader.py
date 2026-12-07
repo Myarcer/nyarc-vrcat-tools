@@ -6,36 +6,9 @@ Handles the complex process of loading saved bone transforms back to armatures
 import bpy
 from mathutils import Vector, Quaternion, Matrix
 
-# Import precision correction module with fallback
-try:
-    from ..precision import (
-        apply_precision_corrections,
-        preset_has_precision_data,
-        is_diff_export_preset,
-        PRECISION_AVAILABLE
-    )
-except ImportError:
-    PRECISION_AVAILABLE = False
-    print("Warning: Precision correction module not available")
-    
-    # Fallback functions
-    def preset_has_precision_data(preset_data):
-        """Fallback - check if preset has precision data"""
-        if not preset_data or 'bones' not in preset_data:
-            return False
-        for bone_name, bone_data in preset_data['bones'].items():
-            if isinstance(bone_data, dict) and 'precision_data' in bone_data:
-                return True
-        return False
-    
-    def is_diff_export_preset(preset_data):
-        """Fallback - check if preset is diff export"""
-        return preset_data.get('diff_export', False) or preset_has_precision_data(preset_data)
-    
-    def apply_precision_corrections(context, armature, preset_data):
-        """Fallback - precision correction not available"""
-        print("Warning: Precision correction requested but module not available")
-        return False
+def is_diff_preset(preset_data):
+    """True for a preset from Armature Diff Export"""
+    return bool(preset_data.get('diff_export', False))
 
 # Import bone mapper with fallback handling
 try:
@@ -269,50 +242,19 @@ def load_bone_transforms_internal(context, armature, preset_data, operator_self)
         context.view_layer.update()
         bpy.context.view_layer.depsgraph.update()
         
-        # Track if precision correction was applied for contextual messaging
+        # A diff preset gives the rest pose of the modified rig, so Apply as Rest Pose makes it permanent.
         precision_correction_applied = False
-        
-        # Apply precision correction ONLY for diff export presets when checkbox is enabled
-        # Normal presets use standard loader even when checkbox is checked
-        # Precision data holds absolute head positions in source units.
-        # On a rig with other units, the correction would pull each bone to a wrong position.
-        precision_unit_mismatch = (
-            location_factor != 1.0 and
-            is_diff_export_preset(preset_data) and
-            preset_has_precision_data(preset_data)
-        )
-        if props.apply_precision_correction and precision_unit_mismatch:
-            operator_self.report({'WARNING'}, "Precision correction skipped: the preset comes from an armature with other length units")
-        elif (props.apply_precision_correction and
-            is_diff_export_preset(preset_data) and
-            preset_has_precision_data(preset_data)):
+        if props.apply_precision_correction and is_diff_preset(preset_data):
             try:
-                print("DEBUG: Using precision correction for amateur diff export preset")
-                precision_applied = apply_precision_corrections(context, armature, preset_data)
-                if precision_applied:
+                result = bpy.ops.armature.apply_as_rest_pose()
+                if result == {'FINISHED'}:
                     precision_correction_applied = True
-                    operator_self.report({'INFO'}, "Applied precision correction for enhanced accuracy")
-                    
-                    # For diff exports, automatically apply as rest pose so edit mode coordinates match
-                    if preset_data.get('diff_export', False):
-                        try:
-                            # Use proper Blender operator call
-                            result = bpy.ops.armature.apply_as_rest_pose()
-                            
-                            if result == {'FINISHED'}:
-                                operator_self.report({'INFO'}, "Automatically applied precision corrections as rest pose for diff export")
-                            else:
-                                operator_self.report({'WARNING'}, "Precision correction applied but failed to apply as rest pose")
-                        except Exception as rest_error:
-                            operator_self.report({'WARNING'}, f"Precision correction applied but failed to apply as rest pose: {str(rest_error)}")
+                    operator_self.report({'INFO'}, "Applied the diff preset as rest pose")
                 else:
-                    operator_self.report({'WARNING'}, "Precision correction attempted but no improvements detected")
-            except Exception as e:
-                operator_self.report({'WARNING'}, f"Precision correction failed: {str(e)}")
-        elif props.apply_precision_correction and not is_diff_export_preset(preset_data):
-            print("DEBUG: Skipping precision correction for standard preset (not amateur diff export)")
-            operator_self.report({'INFO'}, "Standard preset loaded normally (precision correction only applies to amateur diff exports)")
-        
+                    operator_self.report({'WARNING'}, "Diff preset loaded, but Apply as Rest Pose did not finish")
+            except RuntimeError as rest_error:
+                operator_self.report({'WARNING'}, f"Diff preset loaded, but Apply as Rest Pose failed: {rest_error}")
+
         # Report results with intelligent mapping info
         preset_name = preset_data.get('name', 'Unknown')
         if bones_missing:
@@ -333,23 +275,23 @@ def load_bone_transforms_internal(context, armature, preset_data, operator_self)
             if BONE_MAPPER_AVAILABLE and 'semantic_applied' in locals() and semantic_applied > 0:
                 if inherit_scale_applied > 0:
                     if precision_correction_applied:
-                        operator_self.report({'INFO'}, f"Successfully applied transforms: {bones_applied} exact + {semantic_applied} semantic = {total_applied} total and inherit_scale to {inherit_scale_applied} bones from preset '{preset_name}'. Precision correction completed - mesh deformation finalized.")
+                        operator_self.report({'INFO'}, f"Successfully applied transforms: {bones_applied} exact + {semantic_applied} semantic = {total_applied} total and inherit_scale to {inherit_scale_applied} bones from preset '{preset_name}'. Applied as rest pose - mesh deformation finalized.")
                     else:
                         operator_self.report({'INFO'}, f"Successfully applied transforms: {bones_applied} exact + {semantic_applied} semantic = {total_applied} total and inherit_scale to {inherit_scale_applied} bones from preset '{preset_name}'. Use 'Apply as Rest Pose' to make permanent.")
                 else:
                     if precision_correction_applied:
-                        operator_self.report({'INFO'}, f"Successfully applied transforms: {bones_applied} exact + {semantic_applied} semantic = {total_applied} total from preset '{preset_name}'. Precision correction completed - mesh deformation finalized.")
+                        operator_self.report({'INFO'}, f"Successfully applied transforms: {bones_applied} exact + {semantic_applied} semantic = {total_applied} total from preset '{preset_name}'. Applied as rest pose - mesh deformation finalized.")
                     else:
                         operator_self.report({'INFO'}, f"Successfully applied transforms: {bones_applied} exact + {semantic_applied} semantic = {total_applied} total from preset '{preset_name}'. Use 'Apply as Rest Pose' to make permanent.")
             else:
                 if inherit_scale_applied > 0:
                     if precision_correction_applied:
-                        operator_self.report({'INFO'}, f"Successfully applied transforms and inherit_scale to {total_applied} bones from preset '{preset_name}'. Precision correction completed - mesh deformation finalized.")
+                        operator_self.report({'INFO'}, f"Successfully applied transforms and inherit_scale to {total_applied} bones from preset '{preset_name}'. Applied as rest pose - mesh deformation finalized.")
                     else:
                         operator_self.report({'INFO'}, f"Successfully applied transforms and inherit_scale to {total_applied} bones from preset '{preset_name}'. Use 'Apply as Rest Pose' to make the mesh deformation permanent.")
                 else:
                     if precision_correction_applied:
-                        operator_self.report({'INFO'}, f"Successfully applied transforms to {total_applied} bones from preset '{preset_name}'. Precision correction completed - mesh deformation finalized.")
+                        operator_self.report({'INFO'}, f"Successfully applied transforms to {total_applied} bones from preset '{preset_name}'. Applied as rest pose - mesh deformation finalized.")
                     else:
                         operator_self.report({'INFO'}, f"Successfully applied transforms to {total_applied} bones from preset '{preset_name}'. Use 'Apply as Rest Pose' to make the mesh deformation permanent.")
         
