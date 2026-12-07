@@ -1,8 +1,8 @@
 # Scene properties of the bone tools, with their update callbacks.
 # NyarcToolsProperties in props.py inherits BoneProps, so every name stays at scene.nyarc_tools_props.
 
-from collections.abc import Callable
-from typing import TYPE_CHECKING
+from collections.abc import Callable, Iterator
+from typing import TYPE_CHECKING, Generic, Protocol, TypeVar
 
 import bpy
 from bpy.types import Context, Object, PropertyGroup
@@ -10,8 +10,22 @@ from bpy.types import Context, Object, PropertyGroup
 from ..common import armature_poll
 from .pose_history import has_shape_key_pose_history
 
+_Item = TypeVar("_Item", covariant=True)
 
-def _armature_op(name: str) -> Callable[[str], object]:
+
+class Items(Protocol, Generic[_Item]):
+    """Collection property as Blender gives it. Stubs leave out add, remove, clear and move."""
+
+    def __iter__(self) -> Iterator[_Item]: ...
+    def __len__(self) -> int: ...
+    def __getitem__(self, index: int) -> _Item: ...
+    def add(self) -> _Item: ...
+    def remove(self, index: int) -> None: ...
+    def clear(self) -> None: ...
+    def move(self, source: int, target: int) -> None: ...
+
+
+def armature_op(name: str) -> Callable[..., set[str]]:
     # The addon adds these operators at register, so the stubs do not know them.
     return getattr(bpy.ops.armature, name)
 
@@ -33,9 +47,9 @@ class BoneProps:
     def pose_history_enabled_callback(self, context: Context) -> None:
         # Turning history on explains it. Turning it off with stored entries says that they stay.
         if self.pose_history_enabled:
-            _armature_op("pose_history_education_popup")("INVOKE_DEFAULT")
+            armature_op("pose_history_education_popup")("INVOKE_DEFAULT")
         elif self.bone_armature_object and has_shape_key_pose_history(self.bone_armature_object):
-            _armature_op("pose_history_disable_warning")("INVOKE_DEFAULT")
+            armature_op("pose_history_disable_warning")("INVOKE_DEFAULT")
 
     if TYPE_CHECKING:
         bone_diff_show_ui: bool
@@ -45,7 +59,7 @@ class BoneProps:
         bone_presets_show_ui: bool
         bone_presets_scroll_offset: int
         bone_presets_items_per_page: int
-        bone_preset_list: bpy.types.bpy_prop_collection[PresetListItem]
+        bone_preset_list: Items[PresetListItem]
         bone_preset_active_index: int
         bone_diff_original_armature: Object | None
         bone_diff_modified_armature: Object | None
