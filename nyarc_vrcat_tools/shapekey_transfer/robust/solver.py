@@ -154,36 +154,44 @@ def _has_poor_island(op: Operator, target: _Surface, matched: Ints) -> bool:
     return bool(poor.any())
 
 
-def _laplacian(target: _Surface, kind: Laplacian) -> tuple[Any, Any]:
+def _laplacian(op: Operator, target: _Surface, kind: Laplacian) -> tuple[Any, Any]:
     """Laplacian and mass matrix of the target."""
     library = importlib.import_module("robust_laplacian")
     # A mesh without faces has no mesh Laplacian, so it takes the point cloud one.
     if kind == "MESH" and len(target.faces):
         try:
             return library.mesh_laplacian(target.verts, target.faces)
-        except (ValueError, RuntimeError):
-            # When robust_laplacian cannot build the mesh Laplacian, the point cloud one takes its place.
-            pass
+        except (ValueError, RuntimeError) as error:
+            op.report({"WARNING"}, f"Mesh Laplacian failed: {error}, falling back to point cloud")
     return library.point_cloud_laplacian(target.verts)
 
 
-def _inpaint(target: _Surface, matched: Ints, known: Floats, kind: Laplacian) -> Floats:
-    """Displacement of each target vertex. Known ones stay, the rest minimize x^T Q x with Q = L^T M^-1 L."""
+def _inpaint(op: Operator, target: _Surface, matched: Ints, known: Floats, kind: Laplacian) -> Floats | None:
+    """Displacement of each target vertex, None after an error report.
+
+    Known ones stay, the rest minimize x^T Q x with Q = L^T M^-1 L.
+    """
     sparse = importlib.import_module("scipy.sparse")
     linalg = importlib.import_module("scipy.sparse.linalg")
-    laplacian, mass = _laplacian(target, kind)
+    laplacian, mass = _laplacian(op, target, kind)
     energy = laplacian.T @ sparse.diags(1.0 / mass.diagonal()) @ laplacian
     result = np.zeros((len(target.verts), 3))
     result[matched] = known
     unknown = np.setdiff1d(np.arange(len(target.verts)), matched)
-    if len(unknown):
-        rows = energy[unknown, :]
-        for axis in range(3):
-            try:
-                result[unknown, axis] = linalg.spsolve(rows[:, unknown], -rows[:, matched] @ known[:, axis])
-            except RuntimeError:
-                # A failed axis keeps zero displacement on unmatched vertices.
-                result[unknown, axis] = 0.0
+    if not len(unknown):
+        return result
+    rows = energy[unknown, :]
+    for axis, name in enumerate("XYZ"):
+        try:
+            solved = np.asarray(linalg.spsolve(rows[:, unknown], -rows[:, matched] @ known[:, axis]))
+        except RuntimeError as error:
+            op.report({"ERROR"}, f"Robust solve failed on {name} axis: {error}")
+            return None
+        # A singular matrix gives NaN with only a warning, so the solution must be finite.
+        if not np.isfinite(solved).all():
+            op.report({"ERROR"}, f"Robust solve failed on {name} axis: no finite solution")
+            return None
+        result[unknown, axis] = solved
     return result
 
 
@@ -258,7 +266,9 @@ def transfer_robust(
         op.report({"INFO"}, "Using Point Cloud Laplacian for disconnected islands...")
     else:
         op.report({"INFO"}, "Running harmonic inpainting...")
-    displacements = _inpaint(surface, matched, known, laplacian)
+    displacements = _inpaint(op, surface, matched, known, laplacian)
+    if displacements is None:
+        return False
     if settings.smooth_iterations > 0:
         op.report({"INFO"}, f"Applying {settings.smooth_iterations} post-smoothing iterations...")
         displacements = _post_smooth(surface, displacements, matched, settings.smooth_iterations)
