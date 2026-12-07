@@ -4,7 +4,6 @@
 # Bone names stay as they are: avatar rigs use names like "Breast_L.001", and
 # Unity setups, outfits and animations find bones by these names.
 
-import contextlib
 import math
 import os
 import re
@@ -98,32 +97,16 @@ def _strip_names(armature: Object, meshes: list[Object], renames: list[tuple[ID,
             index = ids.find(strip_numeric_suffix(item.name))
             if index >= 0:
                 blocker: ID = ids[index]
-                blocker_name, tmp = blocker.name, f"__nyarc_tmp_{len(renames):04d}__"
-                blocker.name = tmp
-                if blocker.name != tmp:
-                    continue
-                renames.append((blocker, blocker_name))
+                renames.append((blocker, blocker.name))
+                blocker.name = f"__nyarc_tmp_{len(renames):04d}__"
             renames.append((item, item.name))
             item.name = strip_numeric_suffix(item.name)
 
 
-def _show_and_select(
-    objects: list[Object], view_layer_objects: Iterable[Object]
-) -> list[tuple[Object, bool, bool, bool]]:
-    """Show and select only objects. Return their old (object, hide_viewport, hide_select, hidden) state."""
-    # Hidden or unselectable objects ignore select_set(True), so they show for the export.
-    shown = [(obj, obj.hide_viewport, obj.hide_select, obj.hide_get()) for obj in objects]
-    for obj, _, _, hidden in shown:
-        obj.hide_viewport = obj.hide_select = False
-        if hidden:
-            obj.hide_set(state=False)
-    for obj in view_layer_objects:
-        obj.select_set(state=False)
-    for obj in objects:
-        # An object in an excluded collection cannot be selected.
-        with contextlib.suppress(RuntimeError):
-            obj.select_set(state=True)
-    return shown
+def _set_visibility(states: list[tuple[Object, bool, bool, bool]]) -> None:
+    for obj, hide_viewport, hide_select, hidden in states:
+        obj.hide_viewport, obj.hide_select = hide_viewport, hide_select
+        obj.hide_set(state=hidden)
 
 
 def _select_only(objects: Iterable[Object], chosen: Collection[Object]) -> None:
@@ -156,24 +139,26 @@ def _export_fbx(context: Context, path: str, armature: Object, meshes: list[Obje
     active = view_layer.objects.active
     selected = {obj for obj in view_layer.objects if obj.select_get()}
     mode = active.mode if active else "OBJECT"
+    objects = [armature, *meshes]
+    visibility = [(obj, obj.hide_viewport, obj.hide_select, obj.hide_get()) for obj in objects]
     renames: list[tuple[ID, str]] = []
-    shown: list[tuple[Object, bool, bool, bool]] = []
     try:
         _strip_names(armature, meshes, renames)
         # The FBX export needs Object mode.
         if mode != "OBJECT":
             bpy.ops.object.mode_set(mode="OBJECT")
-        shown = _show_and_select([armature, *meshes], view_layer.objects)
+        # Hidden or unselectable objects ignore select_set(True), so they show for the export.
+        _set_visibility([(obj, False, False, False) for obj in objects])
+        _select_only(view_layer.objects, objects)
         view_layer.objects.active = armature
         _write_fbx(path, scale)
-        _select_only(view_layer.objects, selected)
-        view_layer.objects.active = active
         return sum(1 for _, old_name in renames if strip_numeric_suffix(old_name) != old_name)
     finally:
-        for obj, hide_viewport, hide_select, hidden in shown:
-            obj.hide_viewport, obj.hide_select = hide_viewport, hide_select
-            if hidden:
-                obj.hide_set(state=True)
+        # Selection comes back while export objects still show, because hidden objects ignore select_set.
+        _select_only(view_layer.objects, selected)
+        # Mode change acts on the active object, so the old active object comes back first.
+        view_layer.objects.active = active
+        _set_visibility(visibility)
         # Each item frees the clean name before its blocker takes it back.
         for item, old_name in reversed(renames):
             item.name = old_name
@@ -215,15 +200,29 @@ class EXPORT_OT_export_clean_fbx(Operator, ExportHelper):  # pyright: ignore[rep
                 "Apply the scale (Object > Apply > Scale) and export again.",
             )
             return {"CANCELLED"}
-        meshes = _export_meshes(armature, scene_of(context).objects)
+        view_layer = context.view_layer
+        assert view_layer is not None
+        # A collection exclusion reaches view_layer.objects only after an update.
+        view_layer.update()
+        objects = [armature, *_export_meshes(armature, scene_of(context).objects)]
+        outside = [obj.name for obj in objects if obj.name not in view_layer.objects]
+        if armature.name in outside:
+            self.report({"ERROR"}, f"Armature '{armature.name}' is not in view layer. Enable its collection.")
+            return {"CANCELLED"}
+        meshes = [obj for obj in objects[1:] if obj.name not in outside]
         stripped = _export_fbx(context, self.filepath, armature, meshes, scale)
         missing = _images_not_embedded(meshes)
+        notes: list[str] = []
+        if outside:
+            names = ", ".join(outside)
+            notes.append(f"it leaves out meshes outside the view layer: {names}. Enable their collections.")
         if missing:
-            self.report(
-                {"WARNING"},
-                f"Clean FBX exported, but {len(missing)} texture(s) are not embedded as seen in "
-                f"Blender: {', '.join(missing)}. Save or pack them (Image > Save / Pack) and export again.",
+            notes.append(
+                f"{len(missing)} texture(s) are not embedded as seen in Blender: {', '.join(missing)}. "
+                "Save or pack them (Image > Save / Pack) and export again."
             )
+        if notes:
+            self.report({"WARNING"}, "Clean FBX exported, but " + " ".join(notes))
         else:
             self.report({"INFO"}, f"Clean FBX exported ({stripped} name(s) stripped). {self.filepath}")
         return {"FINISHED"}
