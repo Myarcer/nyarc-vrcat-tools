@@ -60,12 +60,15 @@ _BASE64_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0
 # ---- Storage ----
 
 
+def is_history_mesh(obj: Object) -> bool:
+    return obj.type == "MESH" and _MESH_PREFIX in obj.name
+
+
 def _linked_meshes(armature: Object) -> list[Object]:
     return [
         obj
         for obj in bpy.data.objects
-        if obj.type == "MESH"
-        and _MESH_PREFIX in obj.name
+        if is_history_mesh(obj)
         and any(isinstance(mod, ArmatureModifier) and mod.object == armature for mod in obj.modifiers)
     ]
 

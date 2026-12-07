@@ -9,7 +9,7 @@ from .ui.panels import draw_ui as _draw_panels
 
 _CLASSES = (
     *OPERATOR_CLASSES,
-    *apply_rest.classes,
+    *apply_rest.CLASSES,
     *inherit_scale.CLASSES,
     *pose_history.CLASSES,
     armature_diff.ARMATURE_OT_export_armature_diff,

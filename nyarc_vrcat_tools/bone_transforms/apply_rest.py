@@ -1,849 +1,193 @@
-# Bone Apply Rest Pose Module
-# Contains the apply as rest pose operator extracted from bone_transform_saver.py
+# Apply as Rest Pose: the current pose becomes the new rest pose, and every skinned mesh keeps its shape.
+# Each mesh and each of its shape keys gets the armature deformation baked in.
+# Then pose.armature_apply moves each rest bone onto its posed bone.
+# Blender does both steps, so the result is exact for every inherit_scale mode.
 
 import bpy
-from bpy.types import Operator
-from mathutils import Vector, Quaternion
-import time
+import numpy as np
+from bpy.types import ArmatureModifier, Context, Mesh, Object, Operator
+from numpy.typing import NDArray
 
-# Import core validation utilities
-from ..core import validate_scene_props, validate_armature
-
-# Import pose history system
-try:
-    from .pose_history import save_pose_history_snapshot
-    POSE_HISTORY_AVAILABLE = True
-except ImportError:
-    POSE_HISTORY_AVAILABLE = False
-    print("Warning: pose_history not available for apply rest pose")
-
-# Import modularized calculations (HARD DEPENDENCY)
-from .diff_export.transforms_diff import (
-    apply_armature_to_mesh_with_no_shape_keys,
-    apply_armature_to_mesh_with_shape_keys
-)
-
-# Import inherit scale functions  
-try:
-    from .inherit_scale import update_inherit_scale_warning
-    INHERIT_SCALE_AVAILABLE = True
-except ImportError:
-    INHERIT_SCALE_AVAILABLE = False
-    print("Warning: inherit_scale module not available for apply rest pose")
-
-# Import flattening system for inheritance cascade prevention
-try:
-    from .flatten import flatten_bone_transforms_for_save
-    FLATTENING_AVAILABLE = True
-except ImportError:
-    FLATTENING_AVAILABLE = False
-    print("Warning: inheritance_flattening not available for apply rest pose")
+from ..common import OpResult, armature_data, nyarc_props
+from .pose_history import is_history_mesh, save_pose_history_snapshot
 
 
-def safe_mode_set(target_mode, max_retries=3, delay=0.1):
-    """Safely set Blender mode with retry logic for drawing/rendering states.
-    
-    Handles POSE mode correctly by ensuring the active object is an armature first.
-    POSE mode is only valid when the active object is an armature.
-    """
-    current_mode = bpy.context.mode
-    
-    # Normalize mode comparison
-    # EDIT_ARMATURE -> EDIT, PAINT_WEIGHT -> PAINT, POSE -> POSE
-    current_base = current_mode.split('_')[0].upper()
-    target_upper = target_mode.upper()
-    
-    if current_base == target_upper:
-        return True
-    
-    # Special case: POSE mode requires armature as active object
-    if target_upper == 'POSE':
-        active_obj = bpy.context.active_object
-        if not active_obj or active_obj.type != 'ARMATURE':
-            print(f"safe_mode_set: Cannot switch to POSE - active object is {active_obj.type if active_obj else 'None'}, not ARMATURE")
-            return False
-    
-    for attempt in range(max_retries):
-        try:
-            bpy.ops.object.mode_set(mode=target_mode)
-            return True
-        except RuntimeError as e:
-            if "can't modify blend data in this state" in str(e):
-                print(f"Mode switch blocked (attempt {attempt + 1}): {e}")
-                time.sleep(delay)
-                continue
-            else:
-                print(f"Mode switch error: {e}")
-                return False
-    
-    print(f"Failed to switch to {target_mode} mode after {max_retries} attempts")
-    return False
+def _skinned_meshes(context: Context, armature: Object) -> list[Object]:
+    view_layer = context.view_layer
+    assert view_layer is not None
+    # A mesh outside the view layer has no evaluated shape, so it keeps its old shape.
+    in_layer = set(view_layer.objects)
+    return [
+        obj
+        for obj in bpy.data.objects
+        if obj in in_layer
+        and obj.type == "MESH"
+        # The pose history mesh uses its Armature modifier only as a link, so it has nothing to bake.
+        and not is_history_mesh(obj)
+        and any(isinstance(m, ArmatureModifier) and m.object == armature for m in obj.modifiers)
+    ]
 
 
-def _ensure_armature_active(armature_obj):
-    """Ensure the given armature is the active object. Returns True if successful."""
-    if not armature_obj or armature_obj.type != 'ARMATURE':
-        return False
-    if bpy.context.active_object != armature_obj:
-        bpy.context.view_layer.objects.active = armature_obj
-    return True
+def _bake_blocker(meshes: list[Object]) -> str | None:
+    """Why a mesh cannot take the bake. The check runs before any change, so a refusal changes nothing."""
+    for obj in meshes:
+        mesh = obj.data
+        assert isinstance(mesh, Mesh)
+        if not (obj.is_editable and mesh.is_editable):
+            return f"Mesh '{obj.name}' comes from a linked library. Make it local first"
+        # The bake writes mesh data, so every object that shares the data would move too.
+        if mesh.users - int(mesh.use_fake_user) > 1:
+            return f"Mesh '{obj.name}' shares its mesh data with other objects. Make it single user first"
+    return None
 
 
-def check_all_bones_inherit_scale_none(armature_obj):
-    """Check if all bones in the armature have inherit_scale set to 'NONE'.
-    
-    NOTE: Does NOT restore original active object — caller is responsible.
-    """
-    if not armature_obj or not armature_obj.data.bones:
-        return True, 0, 0  # No bones, consider as all none
-    
+def _read_posed(context: Context, obj: Object, out: NDArray[np.float32]) -> None:
+    depsgraph = context.evaluated_depsgraph_get()
+    depsgraph.update()
+    evaluated = obj.evaluated_get(depsgraph).data
+    assert isinstance(evaluated, Mesh)
+    evaluated.vertices.foreach_get("co", out)  # pyright: ignore[reportUnknownMemberType] -- stub leaves the array type open
+
+
+def _bake(context: Context, armature: Object, obj: Object) -> None:
+    """Write the posed shape of obj into its vertices and into each of its shape keys."""
+    mesh = obj.data
+    assert isinstance(mesh, Mesh)
+    keys = list(mesh.shape_keys.key_blocks) if mesh.shape_keys else []
+    shown = [modifier for modifier in obj.modifiers if modifier.show_viewport]
+    key_state = [(key.vertex_group, key.mute) for key in keys]
+    obj_state = (obj.active_shape_key_index, obj.show_only_shape_key, obj.hide_viewport)
+    temp = obj.modifiers.new(name="TempPoseToRest", type="ARMATURE")
     try:
-        # Ensure armature is active
-        _ensure_armature_active(armature_obj)
-        
-        # Go to OBJECT first (safe neutral mode), then EDIT
-        if bpy.context.mode != 'OBJECT':
-            bpy.ops.object.mode_set(mode='OBJECT')
-        bpy.ops.object.mode_set(mode='EDIT')
-        
-        edit_bones = armature_obj.data.edit_bones
-        none_count = sum(1 for bone in edit_bones if bone.inherit_scale == 'NONE')
-        total_bones = len(edit_bones)
-        all_none = (none_count == total_bones)
-        
-        # Return to OBJECT mode (safe neutral state)
-        bpy.ops.object.mode_set(mode='OBJECT')
-                
-        return all_none, none_count, total_bones
-        
-    except Exception as e:
-        print(f"Error checking inherit_scale: {e}")
-        try:
-            bpy.ops.object.mode_set(mode='OBJECT')
-        except:
-            pass
-        # Fallback - assume not all none to be safe
-        return False, 0, len(armature_obj.data.bones) if armature_obj.data.bones else 0
+        assert isinstance(temp, ArmatureModifier)
+        temp.object = armature
+        # Only the temporary modifier deforms, so no other modifier gets baked in.
+        for modifier in shown:
+            modifier.show_viewport = False
+        # Blender does not evaluate an object that is off in viewports.
+        obj.hide_viewport = False
+        # Each shape key shows alone and at full strength while its posed shape is read.
+        obj.show_only_shape_key = True
+        for key in keys:
+            key.vertex_group = ""
+            key.mute = False
+        co = np.empty(len(mesh.vertices) * 3, dtype=np.float32)
+        # The first shape key is the basis, and a mesh without keys is its own basis.
+        for index in range(len(keys) or 1):
+            obj.active_shape_key_index = index
+            _read_posed(context, obj, co)
+            if keys:
+                keys[index].data.foreach_set("co", co)  # pyright: ignore[reportUnknownMemberType] -- stub leaves the array type open
+            if index == 0:
+                mesh.vertices.foreach_set("co", co)  # pyright: ignore[reportUnknownMemberType] -- stub leaves the array type open
+    finally:
+        obj.modifiers.remove(temp)
+        for modifier in shown:
+            modifier.show_viewport = True
+        for key, (group, mute) in zip(keys, key_state, strict=True):
+            key.vertex_group, key.mute = group, mute
+        obj.active_shape_key_index, obj.show_only_shape_key, obj.hide_viewport = obj_state
+        mesh.update()
 
 
-def save_inherit_scale_settings(armature_obj):
-    """Save current inherit_scale settings for all bones.
-    
-    NOTE: Does NOT restore original active object — caller is responsible
-    for ensuring the armature stays active for subsequent operations.
-    """
-    if not armature_obj or not armature_obj.data.bones:
-        return {}
-    
-    settings = {}
-    
+def apply_rest_pose(context: Context, armature: Object, op: Operator) -> OpResult:
+    """Bake the pose into every skinned mesh, then make it the rest pose. Ends in Object mode."""
+    meshes = _skinned_meshes(context, armature)
+    blocker = _bake_blocker(meshes)
+    if blocker is not None:
+        op.report({"ERROR"}, blocker)
+        return {"CANCELLED"}
+    view_layer = context.view_layer
+    assert view_layer is not None
     try:
-        # Ensure armature is active (required for EDIT_ARMATURE mode)
-        _ensure_armature_active(armature_obj)
-        
-        # Go to OBJECT first (safe neutral mode), then EDIT
-        if bpy.context.mode != 'OBJECT':
-            bpy.ops.object.mode_set(mode='OBJECT')
-        bpy.ops.object.mode_set(mode='EDIT')
-        
-        for edit_bone in armature_obj.data.edit_bones:
-            settings[edit_bone.name] = edit_bone.inherit_scale
-        
-        # Return to OBJECT mode (safe neutral state — caller decides next mode)
-        bpy.ops.object.mode_set(mode='OBJECT')
-        
-        return settings
-        
-    except Exception as e:
-        print(f"Error saving inherit_scale settings: {e}")
-        # Try to get back to object mode on error
-        try:
-            bpy.ops.object.mode_set(mode='OBJECT')
-        except:
-            pass
-        return {}
+        # Object mode first: Edit mode keeps its own bone copies, and object.select_all needs it.
+        if context.mode != "OBJECT":
+            bpy.ops.object.mode_set(mode="OBJECT")
+        bpy.ops.object.select_all(action="DESELECT")
+        armature.select_set(state=True)
+        view_layer.objects.active = armature
+        bpy.ops.object.mode_set(mode="POSE")
+    except RuntimeError as e:
+        op.report({"ERROR"}, f"Failed to apply as rest pose: {e}")
+        return {"CANCELLED"}
+    props = nyarc_props(context)
+    if props.pose_history_enabled and save_pose_history_snapshot(armature, "Pose", "before_apply_rest"):
+        op.report({"INFO"}, "Pose history auto-saved before applying rest pose")
+    for obj in meshes:
+        _bake(context, armature, obj)
+    bpy.ops.pose.select_all(action="SELECT")
+    # With selected=False every bone moves, also hidden ones, and each pose goes back to identity.
+    bpy.ops.pose.armature_apply(selected=False)
+    armature_data(armature).pose_position = "REST"
+    bpy.ops.object.mode_set(mode="OBJECT")
+    props.bone_editing_active = False
+    view_layer.update()
+    op.report({"INFO"}, f"Applied pose as rest pose for {armature.name} and stopped pose mode")
+    return {"FINISHED"}
 
 
-def set_all_bones_inherit_scale_none(armature_obj):
-    """Set all bones inherit_scale to 'NONE'.
-    
-    Leaves armature in OBJECT mode after completion.
-    """
-    if not armature_obj or not armature_obj.data.bones:
-        return False
-    
-    try:
-        # Ensure armature is active
-        _ensure_armature_active(armature_obj)
-        
-        # Go to OBJECT first, then EDIT
-        if bpy.context.mode != 'OBJECT':
-            bpy.ops.object.mode_set(mode='OBJECT')
-        bpy.ops.object.mode_set(mode='EDIT')
-        
-        # Set all bones to inherit_scale = 'NONE'
-        bones_changed = 0
-        for edit_bone in armature_obj.data.edit_bones:
-            if edit_bone.inherit_scale != 'NONE':
-                edit_bone.inherit_scale = 'NONE'
-                bones_changed += 1
-        
-        # Return to OBJECT mode
-        bpy.ops.object.mode_set(mode='OBJECT')
-        
-        print(f"Set {bones_changed} bones to inherit_scale=NONE")
-        return True
-        
-    except Exception as e:
-        print(f"Error setting bones to inherit_scale=NONE: {e}")
-        try:
-            bpy.ops.object.mode_set(mode='OBJECT')
-        except:
-            pass
-        return False
+class _ApplyRestOperator(Operator):
+    bl_options = {"REGISTER", "UNDO"}
+
+    @classmethod
+    def poll(cls, context: Context) -> bool:
+        armature = nyarc_props(context).bone_armature_object
+        return armature is not None and armature.type == "ARMATURE" and len(armature_data(armature).bones) > 0
+
+    def execute(self, context: Context) -> OpResult:
+        armature = nyarc_props(context).bone_armature_object
+        assert armature is not None
+        return apply_rest_pose(context, armature, self)
 
 
-def restore_inherit_scale_settings(armature_obj, saved_settings):
-    """Restore inherit_scale settings for all bones.
-    
-    NOTE: Does NOT restore original active object — caller is responsible.
-    Leaves armature in OBJECT mode after completion.
-    """
-    if not armature_obj or not saved_settings:
-        return
-    
-    try:
-        # Ensure armature is active (required for EDIT_ARMATURE mode)
-        _ensure_armature_active(armature_obj)
-        
-        # Go to OBJECT first (safe neutral mode), then EDIT
-        if bpy.context.mode != 'OBJECT':
-            bpy.ops.object.mode_set(mode='OBJECT')
-        bpy.ops.object.mode_set(mode='EDIT')
-        
-        restored_count = 0
-        for edit_bone in armature_obj.data.edit_bones:
-            if edit_bone.name in saved_settings:
-                edit_bone.inherit_scale = saved_settings[edit_bone.name]
-                restored_count += 1
-        
-        # Return to OBJECT mode (safe neutral state)
-        bpy.ops.object.mode_set(mode='OBJECT')
-        
-        print(f"Restored inherit_scale settings for {restored_count} bones")
-        
-    except Exception as e:
-        print(f"Error restoring inherit_scale settings: {e}")
-        try:
-            bpy.ops.object.mode_set(mode='OBJECT')
-        except:
-            pass
+class ARMATURE_OT_apply_as_rest_pose(_ApplyRestOperator):
+    """Apply current pose transforms as the new rest pose"""
 
-
-def apply_flattened_transforms_to_pose(armature_obj, flattened_data):
-    """Apply flattened transform data to pose bones"""
-    if not armature_obj or not flattened_data:
-        return
-    
-    # Ensure armature is active and we're in pose mode
-    bpy.context.view_layer.objects.active = armature_obj
-    bpy.context.view_layer.update()
-    
-    if bpy.context.mode != 'POSE':
-        bpy.ops.object.mode_set(mode='POSE')
-    
-    applied_count = 0
-    for bone_name, transform_data in flattened_data.items():
-        if bone_name in armature_obj.pose.bones:
-            pose_bone = armature_obj.pose.bones[bone_name]
-            
-            # Apply flattened transforms
-            pose_bone.location = transform_data['location']
-            pose_bone.rotation_quaternion = transform_data['rotation_quaternion']  
-            pose_bone.scale = transform_data['scale']
-            applied_count += 1
-    
-    print(f"Applied flattened transforms to {applied_count} pose bones")
-
-
-def execute_apply_rest_pose_core(context, armature, operator_self, skip_inherit_check=False):
-    """Core apply rest pose logic that can be called by any operator"""
-    
-    # Get props at the beginning of the method to avoid scope issues
-    props = getattr(context.scene, 'nyarc_tools_props', None)
-    
-    try:
-        # Ensure armature is selected and active and in pose mode
-        if context.object != armature:
-            # Switch to object mode first
-            if context.mode != 'OBJECT':
-                bpy.ops.object.mode_set(mode='OBJECT')
-            
-            # Select the armature
-            bpy.ops.object.select_all(action='DESELECT')
-            armature.select_set(True)
-            context.view_layer.objects.active = armature
-        
-        # Ensure we're in pose mode
-        if context.mode != 'POSE':
-            bpy.ops.object.mode_set(mode='POSE')
-        
-        # AUTO-SAVE POSE HISTORY: Save current pose before applying as rest pose (IF ENABLED)
-        if POSE_HISTORY_AVAILABLE and props and props.pose_history_enabled:
-            snapshot_name = "Pose"
-            success = save_pose_history_snapshot(armature, snapshot_name, "before_apply_rest")
-            if success:
-                print(f"Pose History: Auto-saved snapshot before apply rest pose")
-                operator_self.report({'INFO'}, "Pose history auto-saved before applying rest pose")
-            else:
-                print(f"Pose History: Failed to auto-save snapshot")
-        elif POSE_HISTORY_AVAILABLE and props and not props.pose_history_enabled:
-            print("Pose History: Auto-save skipped (user disabled pose history)")
-        else:
-            print("Pose History: Auto-save not available (module not loaded)")
-        
-        # Get all meshes with armature modifiers pointing to this armature
-        # IMPORTANT: Only include objects in the current view layer to avoid
-        # errors from orphaned/unlinked objects (e.g. deleted meshes still in bpy.data)
-        view_layer_objects = set(context.view_layer.objects)
-        mesh_objects = []
-        for obj in bpy.data.objects:
-            if (obj.type == 'MESH' and 
-                obj in view_layer_objects and
-                any(mod.type == 'ARMATURE' and mod.object == armature for mod in obj.modifiers)):
-                mesh_objects.append(obj)
-        
-        print(f"Found {len(mesh_objects)} meshes with armature modifiers: {[obj.name for obj in mesh_objects]}")
-        
-        # CRITICAL: Switch to OBJECT mode before processing meshes
-        if context.mode != 'OBJECT':
-            bpy.ops.object.mode_set(mode='OBJECT')
-        
-        # Process each mesh to apply armature deformation to shape keys
-        for mesh_obj in mesh_objects:
-            print(f"Processing mesh: {mesh_obj.name}")
-            print(f"Has shape keys: {mesh_obj.data.shape_keys is not None}")
-            if mesh_obj.data.shape_keys:
-                print(f"Shape key count: {len(mesh_obj.data.shape_keys.key_blocks)}")
-            if mesh_obj.data.shape_keys and mesh_obj.data.shape_keys.key_blocks:
-                # The mesh has shape keys - use CATS method
-                if len(mesh_obj.data.shape_keys.key_blocks) == 1:
-                    # Only has basis shape key - remove it first, apply modifier, then re-add
-                    print("Mesh has only basis shape key - removing temporarily")
-                    basis_name = mesh_obj.data.shape_keys.key_blocks[0].name
-                    
-                    # Make mesh active for shape key operations
-                    bpy.ops.object.select_all(action='DESELECT')
-                    mesh_obj.select_set(True)
-                    bpy.context.view_layer.objects.active = mesh_obj
-                    
-                    mesh_obj.shape_key_remove(mesh_obj.data.shape_keys.key_blocks[0])
-                    print(f"Removed basis shape key: {basis_name}")
-                    
-                    apply_armature_to_mesh_with_no_shape_keys(armature, mesh_obj)
-                    
-                    # Re-add the basis shape key
-                    mesh_obj.shape_key_add(name=basis_name)
-                    print(f"Re-added basis shape key: {basis_name}")
-                else:
-                    # Multiple shape keys - complex case
-                    apply_armature_to_mesh_with_shape_keys(armature, mesh_obj)
-            else:
-                # No shape keys - simple case
-                apply_armature_to_mesh_with_no_shape_keys(armature, mesh_obj)
-        
-        # Switch back to pose mode and apply the pose as the new rest pose  
-        bpy.ops.object.select_all(action='DESELECT')
-        armature.select_set(True)
-        context.view_layer.objects.active = armature
-        bpy.ops.object.mode_set(mode='POSE')
-        bpy.ops.pose.select_all(action='SELECT')
-        bpy.ops.pose.armature_apply(selected=False)
-        
-        # AUTOMATIC POSE MODE STOP: Since pose has been applied permanently, stop pose mode
-        print("Pose applied as rest pose - automatically stopping pose mode")
-        
-        # Clear all pose transforms (they're now baked into rest pose)
-        bpy.ops.pose.select_all(action='SELECT')
-        bpy.ops.pose.transforms_clear()
-        
-        # Set armature back to REST position to show the new rest pose
-        armature.data.pose_position = 'REST'
-        
-        # Switch to object mode to exit pose mode
-        bpy.ops.object.mode_set(mode='OBJECT')
-        
-        # Update the props to reflect that pose mode is no longer active
-        if props:
-            props.bone_editing_active = False
-            print("Updated bone_editing_active to False")
-        
-        # Force UI update
-        context.view_layer.update()
-        
-        operator_self.report({'INFO'}, f"Applied pose as rest pose for {armature.name} and stopped pose mode")
-        return {'FINISHED'}
-        
-    except Exception as e:
-        operator_self.report({'ERROR'}, f"Failed to apply as rest pose: {str(e)}")
-        return {'CANCELLED'}
-
-
-def execute_flattened_apply_rest_pose(context, armature, operator_self=None):
-    """
-    Shared function to execute flattened apply rest pose logic.
-    Can be called from any operator.
-    
-    IMPORTANT: All mode transitions go through OBJECT mode as a safe neutral state.
-    The armature is explicitly re-set as active before each step to prevent
-    stale active-object references from corrupting mode switches.
-    """
-    try:
-        print("=== APPLY REST POSE WITH FLATTENING ===")
-        
-        # Get props  
-        props = getattr(context.scene, 'nyarc_tools_props', None)
-        
-        # SETUP: Ensure armature is selected and active, start from OBJECT mode
-        for obj in bpy.context.selected_objects:
-            obj.select_set(False)
-        armature.select_set(True)
-        context.view_layer.objects.active = armature
-        context.view_layer.update()
-        
-        # Start from OBJECT mode (safe neutral state)
-        if context.mode != 'OBJECT':
-            bpy.ops.object.mode_set(mode='OBJECT')
-        
-        # Switch to pose mode for reading transforms
-        bpy.ops.object.mode_set(mode='POSE')
-
-        # STEP 1: Save original inherit_scale settings
-        # (save_inherit_scale_settings goes POSE->OBJECT->EDIT->OBJECT internally)
-        print("STEP 1: Saving original inherit_scale settings...")
-        _ensure_armature_active(armature)
-        original_inherit_settings = save_inherit_scale_settings(armature)
-        print(f"Saved inherit_scale settings for {len(original_inherit_settings)} bones")
-        
-        # Re-assert armature active + POSE mode after save_inherit_scale_settings
-        _ensure_armature_active(armature)
-        bpy.ops.object.mode_set(mode='POSE')
-        
-        # STEP 2: Identify bones that need transforms
-        print("STEP 2: Identifying bones with pose transforms...")
-        target_bones = set()
-        
-        for pose_bone in armature.pose.bones:
-            location = pose_bone.location
-            rotation = pose_bone.rotation_quaternion  
-            scale = pose_bone.scale
-            
-            has_location = (abs(location.x) > 0.0001 or abs(location.y) > 0.0001 or abs(location.z) > 0.0001)
-            has_rotation = not (abs(rotation.w - 1.0) < 0.0001 and abs(rotation.x) < 0.0001 and abs(rotation.y) < 0.0001 and abs(rotation.z) < 0.0001)
-            has_scale = not (abs(scale.x - 1.0) < 0.0001 and abs(scale.y - 1.0) < 0.0001 and abs(scale.z - 1.0) < 0.0001)
-            
-            if has_location or has_rotation or has_scale:
-                target_bones.add(pose_bone.name)
-        
-        print(f"Found {len(target_bones)} bones with transforms")
-        
-        if not target_bones:
-            print("No transforms to apply - skipping flattening")
-            if operator_self:
-                operator_self.report({'INFO'}, "No pose transforms found to apply")
-            return {'FINISHED'}
-        
-        # STEP 3: Calculate flattened transforms
-        print("STEP 3: Calculating flattened transforms...")
-        _ensure_armature_active(armature)
-        flattened_data = flatten_bone_transforms_for_save(armature, target_bones)
-        
-        if not flattened_data:
-            if operator_self:
-                operator_self.report({'ERROR'}, "Failed to calculate flattened transforms")
-            return {'CANCELLED'}
-        
-        print(f"Calculated flattened transforms for {len(flattened_data)} bones")
-        
-        # AUTO-SAVE POSE HISTORY AFTER flattening calculation (saves correct flattened data)
-        # Must happen BEFORE we modify inherit_scale or apply transforms
-        if POSE_HISTORY_AVAILABLE and props and props.pose_history_enabled:
-            _ensure_armature_active(armature)
-            if context.mode != 'POSE':
-                if context.mode != 'OBJECT':
-                    bpy.ops.object.mode_set(mode='OBJECT')
-                bpy.ops.object.mode_set(mode='POSE')
-            snapshot_name = "Pose"
-            success = save_pose_history_snapshot(armature, snapshot_name, "before_flattened_apply_rest")
-            if success:
-                print(f"Pose History: Auto-saved snapshot before flattened apply rest")
-                if operator_self:
-                    operator_self.report({'INFO'}, "Pose history auto-saved before applying rest pose")
-        
-        # STEP 4: Set all bones to inherit_scale=NONE temporarily  
-        print("STEP 4: Setting all bones to inherit_scale=NONE temporarily...")
-        # Re-assert armature active before mode switching
-        _ensure_armature_active(armature)
-        
-        # Go to OBJECT -> EDIT (safe transition)
-        if context.mode != 'OBJECT':
-            bpy.ops.object.mode_set(mode='OBJECT')
-        bpy.ops.object.mode_set(mode='EDIT')
-        
-        temp_none_count = 0
-        for edit_bone in armature.data.edit_bones:
-            # A bone with shear from its parent keeps its own inherit_scale, as the flattened data says.
-            mode = flattened_data.get(edit_bone.name, {}).get('inherit_scale', 'NONE')
-            if edit_bone.inherit_scale != mode:
-                edit_bone.inherit_scale = mode
-                temp_none_count += 1
-        
-        print(f"Set {temp_none_count} bones to inherit_scale=NONE temporarily")
-            
-        # Switch to POSE mode via OBJECT (safe transition)
-        bpy.ops.object.mode_set(mode='OBJECT')
-        _ensure_armature_active(armature)
-        bpy.ops.object.mode_set(mode='POSE')
-        
-        # STEP 5: Apply flattened transforms to pose
-        print("STEP 5: Applying flattened transforms to pose...")
-        apply_flattened_transforms_to_pose(armature, flattened_data)
-        
-        # STEP 6: Apply pose as rest pose (same logic as original)
-        print("STEP 6: Applying pose as rest pose...")
-        
-        # Process meshes first
-        # IMPORTANT: Only include objects in the current view layer to avoid
-        # errors from orphaned/unlinked objects (e.g. deleted meshes still in bpy.data)
-        view_layer_objects = set(context.view_layer.objects)
-        mesh_objects = []
-        for obj in bpy.data.objects:
-            if (obj.type == 'MESH' and 
-                obj in view_layer_objects and
-                any(mod.type == 'ARMATURE' and mod.object == armature for mod in obj.modifiers)):
-                mesh_objects.append(obj)
-        
-        print(f"Processing {len(mesh_objects)} meshes with armature modifiers")
-        
-        # Switch to object mode for mesh processing
-        if context.mode != 'OBJECT':
-            bpy.ops.object.mode_set(mode='OBJECT')
-        
-        # Process meshes (same logic as original)
-        for mesh_obj in mesh_objects:
-            if mesh_obj.data.shape_keys and mesh_obj.data.shape_keys.key_blocks:
-                if len(mesh_obj.data.shape_keys.key_blocks) == 1:
-                    # Only basis shape key
-                    for obj in bpy.context.selected_objects:
-                        obj.select_set(False)
-                    mesh_obj.select_set(True)
-                    context.view_layer.objects.active = mesh_obj
-                    
-                    basis_name = mesh_obj.data.shape_keys.key_blocks[0].name
-                    mesh_obj.shape_key_remove(mesh_obj.data.shape_keys.key_blocks[0])
-                    apply_armature_to_mesh_with_no_shape_keys(armature, mesh_obj)
-                    mesh_obj.shape_key_add(name=basis_name)
-                else:
-                    # Multiple shape keys
-                    apply_armature_to_mesh_with_shape_keys(armature, mesh_obj)
-            else:
-                # No shape keys
-                apply_armature_to_mesh_with_no_shape_keys(armature, mesh_obj)
-        
-        # Switch back to pose mode and apply pose as rest
-        for obj in bpy.context.selected_objects:
-            obj.select_set(False)
-        armature.select_set(True)
-        context.view_layer.objects.active = armature
-        bpy.ops.object.mode_set(mode='POSE')
-
-        # With selected=False, armature_apply applies every bone, so bones need no selection.
-        bpy.ops.pose.armature_apply(selected=False)
-        
-        # Clear transforms and set to rest position
-        # Clear transforms using direct API instead of operator
-        for pose_bone in armature.pose.bones:
-            pose_bone.location = (0, 0, 0)
-            pose_bone.rotation_quaternion = (1, 0, 0, 0)
-            pose_bone.scale = (1, 1, 1)
-        
-        armature.data.pose_position = 'REST'
-        
-        print("Applied pose as rest pose successfully (no cascading matrix effects)")
-        
-        # STEP 7: Restore original inherit_scale settings
-        print("STEP 7: Restoring original inherit_scale settings...")
-        _ensure_armature_active(armature)
-        restore_inherit_scale_settings(armature, original_inherit_settings)
-        
-        # Switch to object mode safely and update props
-        _ensure_armature_active(armature)
-        if context.mode != 'OBJECT':
-            bpy.ops.object.mode_set(mode='OBJECT')
-        if props:
-            props.bone_editing_active = False
-        
-        context.view_layer.update()
-        
-        print("=== FLATTENED APPLY REST POSE COMPLETED ===")
-        if operator_self:
-            operator_self.report({'INFO'}, f"Applied pose as rest with flattening - no matrix shearing cascades!")
-        return {'FINISHED'}
-        
-    except Exception as e:
-        print(f"ERROR in flattened apply rest pose: {str(e)}")
-        # Try to restore inherit_scale settings even if something failed
-        try:
-            if 'original_inherit_settings' in locals():
-                restore_inherit_scale_settings(armature, original_inherit_settings)
-                print("Restored inherit_scale settings after error")
-        except (RuntimeError, AttributeError, KeyError) as e:
-            print(f"Warning: Failed to restore inherit_scale settings: {e}")
-        
-        if operator_self:
-            operator_self.report({'ERROR'}, f"Failed to apply as rest pose with flattening: {str(e)}")
-        return {'CANCELLED'}
-
-
-class ARMATURE_OT_apply_as_rest_pose(Operator):
-    """Apply current pose as rest pose (like CATS Apply as Rest Pose)"""
     bl_idname = "armature.apply_as_rest_pose"
     bl_label = "Apply as Rest Pose"
-    bl_description = "Apply current pose transforms as the new rest pose"
-    bl_options = {'REGISTER', 'UNDO'}
-
-    @classmethod
-    def poll(cls, context):
-        """Only available when valid armature is selected."""
-        props = validate_scene_props(context)
-        if not props:
-            return False
-
-        armature = props.bone_armature_object
-        return validate_armature(armature, check_valid=True, check_bones=True)
-
-    def execute(self, context):
-        props = getattr(context.scene, 'nyarc_tools_props', None)
-        if not props or not props.bone_armature_object:
-            self.report({'ERROR'}, "Please select an armature first")
-            return {'CANCELLED'}
-        
-        armature = props.bone_armature_object
-        return execute_apply_rest_pose_core(context, armature, self, skip_inherit_check=False)
-    
-    def modal(self, context, event):
-        # Handle confirmation dialog result
-        if event.type in {'LEFTMOUSE', 'RET', 'NUMPAD_ENTER'}:
-            # User confirmed - proceed with apply rest pose
-            props = getattr(context.scene, 'nyarc_tools_props', None)
-            if props and props.bone_armature_object:
-                return self._execute_apply_rest_pose(context, props.bone_armature_object, skip_inherit_check=True)
-        elif event.type in {'RIGHTMOUSE', 'ESC'}:
-            # User cancelled
-            self.report({'INFO'}, "Apply as rest pose cancelled")
-            return {'CANCELLED'}
-        
-        return {'RUNNING_MODAL'}
-    
-    def draw(self, context):
-        layout = self.layout
-        
-        props = getattr(context.scene, 'nyarc_tools_props', None)
-        if props and props.bone_armature_object:
-            armature = props.bone_armature_object
-            # check_all_bones_inherit_scale_none() changes the mode and the active object.
-            # A popup redraw must not do that, so count from the armature data.
-            bones = armature.data.edit_bones if armature.mode == 'EDIT' else armature.data.bones
-            full_count = sum(1 for bone in bones if bone.inherit_scale != 'NONE')
-            
-            # Title 
-            layout.label(text="Apply as Rest Pose Options", icon='ARMATURE_DATA')
-            layout.separator()
-            
-            # Status info
-            box = layout.box()
-            box.label(text=f"Detected {full_count} bones with inherit_scale=FULL", icon='INFO')
-            box.label(text="These can cause matrix shearing cascades that")
-            box.label(text="may break pose history rollbacks.")
-            
-            layout.separator()
-            
-            # Options
-            col = layout.column(align=True)
-            col.scale_y = 1.2
-            
-            if FLATTENING_AVAILABLE:
-                # Recommended option - flattening
-                row = col.row()
-                flatten_op = row.operator("armature.apply_rest_with_flattening", 
-                                        text="Apply with Flattening (Recommended)", 
-                                        icon='CHECKMARK')
-                
-                box = layout.box()
-                box.label(text="Flattening prevents matrix shearing by:")
-                box.label(text="  1. Temporarily flattening inheritance")
-                box.label(text="  2. Applying pose as rest cleanly")  
-                box.label(text="  3. Restoring inherit_scale settings")
-                
-                layout.separator()
-                
-                # Alternative options
-                col.label(text="Alternative options:")
-                
-                row = col.row()
-                row.scale_y = 0.9
-                set_none_op = row.operator("armature.apply_rest_set_none_first", 
-                                         text="Set All to NONE", 
-                                         icon='CANCEL')
-                                         
-                row = col.row()
-                row.scale_y = 0.9
-                continue_op = row.operator("armature.apply_rest_continue_anyway", 
-                                         text="Continue Anyway (Risk Cascades)", 
-                                         icon='ERROR')
-            else:
-                # Flattening not available - show warning
-                box = layout.box()
-                box.label(text="Inheritance flattening system not available.", icon='ERROR')
-                box.label(text="Proceeding may cause matrix cascade issues.")
-                
-                layout.separator()
-                
-                row = col.row()
-                continue_op = row.operator("armature.apply_rest_continue_anyway", 
-                                         text="Continue Anyway", 
-                                         icon='ERROR')
-
-    def invoke(self, context, event):
-        # Check if we need to show dialog first
-        props = getattr(context.scene, 'nyarc_tools_props', None)
-        if not props or not props.bone_armature_object:
-            self.report({'ERROR'}, "Please select an armature first")
-            return {'CANCELLED'}
-        
-        armature = props.bone_armature_object
-        all_none, none_count, total_bones = check_all_bones_inherit_scale_none(armature)
-        
-        if not all_none:
-            # Show popup to let user choose how to handle inherit_scale=FULL bones
-            full_count = total_bones - none_count
-            print(f"INHERITANCE DETECTION: Found {full_count} bones with inherit_scale=FULL")
-            print(f"Showing user options popup to prevent matrix shearing cascades")
-            
-            # Show popup with options - this will call the appropriate method based on user choice
-            return context.window_manager.invoke_popup(self, width=450)
-        else:
-            # All bones are 'None', proceed directly with normal method
-            return execute_apply_rest_pose_core(context, armature, self, skip_inherit_check=True)
-        
 
 
-class ARMATURE_OT_apply_rest_continue_anyway(Operator):
-    """Continue with apply as rest pose without changing inherit scale settings"""
+class ARMATURE_OT_apply_rest_continue_anyway(_ApplyRestOperator):
+    """Apply as rest pose without changing inherit scale settings"""
+
     bl_idname = "armature.apply_rest_continue_anyway"
     bl_label = "Continue Anyway"
-    bl_description = "Apply as rest pose without changing inherit scale settings"
-    bl_options = {'REGISTER', 'UNDO'}
-
-    @classmethod
-    def poll(cls, context):
-        """Only available when valid armature is selected."""
-        props = validate_scene_props(context)
-        if not props:
-            return False
-        armature = props.bone_armature_object
-        return validate_armature(armature, check_valid=True, check_bones=True)
-
-    def execute(self, context):
-        # Call the main apply rest pose logic, bypassing the inherit scale check
-        props = getattr(context.scene, 'nyarc_tools_props', None)
-        if not props or not props.bone_armature_object:
-            self.report({'ERROR'}, "Please select an armature first")
-            return {'CANCELLED'}
-        
-        armature = props.bone_armature_object
-        
-        # Call the standalone function directly
-        return execute_apply_rest_pose_core(context, armature, self, skip_inherit_check=True)
 
 
-class ARMATURE_OT_apply_rest_set_none_first(Operator):
-    """Set all bones to inherit scale None (does not apply rest pose)"""
-    bl_idname = "armature.apply_rest_set_none_first"
-    bl_label = "Set All to None"
-    bl_description = "Set all bones inherit scale to 'None' (does not apply rest pose)"
-    bl_options = {'REGISTER', 'UNDO'}
+class ARMATURE_OT_apply_rest_with_flattening(_ApplyRestOperator):
+    """Apply current pose transforms as the new rest pose. Inherit scale settings stay"""
 
-    @classmethod
-    def poll(cls, context):
-        """Only available when valid armature is selected."""
-        props = validate_scene_props(context)
-        if not props:
-            return False
-        armature = props.bone_armature_object
-        return validate_armature(armature, check_valid=True, check_bones=True)
-
-    def execute(self, context):
-        props = getattr(context.scene, 'nyarc_tools_props', None)
-        if not props or not props.bone_armature_object:
-            self.report({'ERROR'}, "Please select an armature first")
-            return {'CANCELLED'}
-        
-        armature = props.bone_armature_object
-        
-        # Set all bones to inherit_scale = 'NONE' ONLY - do not apply rest pose
-        if not set_all_bones_inherit_scale_none(armature):
-            self.report({'ERROR'}, "Failed to set bones to inherit_scale=None")
-            return {'CANCELLED'}
-        
-        self.report({'INFO'}, "Set all bones to inherit_scale=None. You can now apply rest pose safely.")
-        return {'FINISHED'}
-
-
-class ARMATURE_OT_apply_rest_with_flattening(Operator):
-    """Apply pose as rest with temporary inheritance flattening to prevent matrix shearing cascades"""
     bl_idname = "armature.apply_rest_with_flattening"
     bl_label = "Apply as Rest (Flattened)"
-    bl_description = "Temporarily flatten inheritance, apply pose as rest, then restore inheritance settings to prevent matrix shearing cascades"
-    bl_options = {'REGISTER', 'UNDO'}
-
-    @classmethod
-    def poll(cls, context):
-        """Only available when valid armature is selected."""
-        props = validate_scene_props(context)
-        if not props:
-            return False
-        armature = props.bone_armature_object
-        return validate_armature(armature, check_valid=True, check_bones=True)
-
-    def execute(self, context):
-        props = getattr(context.scene, 'nyarc_tools_props', None)
-        if not props or not props.bone_armature_object:
-            self.report({'ERROR'}, "Please select an armature first")
-            return {'CANCELLED'}
-        
-        armature = props.bone_armature_object
-        
-        # Call the shared flattened function
-        return execute_flattened_apply_rest_pose(context, armature, self)
 
 
-# Registration
-classes = (
+class ARMATURE_OT_apply_rest_set_none_first(_ApplyRestOperator):
+    """Set all bones inherit scale to 'None' (does not apply rest pose)"""
+
+    bl_idname = "armature.apply_rest_set_none_first"
+    bl_label = "Set All to None"
+
+    def execute(self, context: Context) -> OpResult:
+        armature = nyarc_props(context).bone_armature_object
+        view_layer = context.view_layer
+        assert armature is not None and view_layer is not None
+        view_layer.objects.active = armature
+        try:
+            # Edit mode keeps its own bone copies and writes them back on exit, so leave it first.
+            if context.mode != "OBJECT":
+                bpy.ops.object.mode_set(mode="OBJECT")
+        except RuntimeError:
+            self.report({"ERROR"}, "Failed to set bones to inherit_scale=None")
+            return {"CANCELLED"}
+        for bone in armature_data(armature).bones:
+            bone.inherit_scale = "NONE"
+        self.report({"INFO"}, "Set all bones to inherit_scale=None. You can now apply rest pose safely.")
+        return {"FINISHED"}
+
+
+CLASSES = (
     ARMATURE_OT_apply_as_rest_pose,
     ARMATURE_OT_apply_rest_continue_anyway,
     ARMATURE_OT_apply_rest_set_none_first,
     ARMATURE_OT_apply_rest_with_flattening,
 )
-
-def register():
-    for cls in classes:
-        bpy.utils.register_class(cls)
-
-def unregister():
-    for cls in reversed(classes):
-        try:
-            bpy.utils.unregister_class(cls)
-        except (RuntimeError, ValueError):
-            # Class not registered - safe to ignore
-            pass
