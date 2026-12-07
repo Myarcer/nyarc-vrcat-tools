@@ -10,9 +10,6 @@ from ..common import OpResult, armature_data, nyarc_props
 Target = Literal["ALL", "SELECTED"]
 Action = Literal["NONE", "FULL", "TOGGLE"]
 
-_mixed_cache: dict[str, bool] = {}
-
-
 def has_mixed_inherit_scale(armature: Object) -> bool:
     """True when some bones use inherit_scale NONE and others FULL."""
     data = armature_data(armature)
@@ -20,14 +17,6 @@ def has_mixed_inherit_scale(armature: Object) -> bool:
     bones = data.edit_bones if armature.mode == "EDIT" else data.bones
     modes = {bone.inherit_scale for bone in bones}
     return "NONE" in modes and "FULL" in modes
-
-
-def update_inherit_scale_warning(armature: Object) -> None:
-    _mixed_cache[armature.name] = has_mixed_inherit_scale(armature)
-
-
-def get_inherit_scale_warning(armature: Object) -> bool:
-    return _mixed_cache.get(armature.name, False)
 
 
 class _InheritScaleOperator(Operator):
@@ -90,7 +79,6 @@ class _InheritScaleOperator(Operator):
             bone.inherit_scale = mode
         where = "selected bones" if self.target == "SELECTED" else "bones"
         self.report({"INFO"}, f"Set inherit scale to '{mode}' for {len(changed)} {where}")
-        update_inherit_scale_warning(armature)
         screen = context.screen
         assert screen is not None
         for area in screen.areas:

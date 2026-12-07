@@ -1,4 +1,4 @@
-# Bone tools: Pose Mode Bone Editor, presets, Apply as Rest Pose, pose history, inherit scale, Armature Diff Export.
+# Bone tools: Pose Mode Bone Editor, presets, Apply as Rest Pose, pose history, inherit scale, diff export.
 
 from bpy.types import Context, UILayout
 

@@ -3,6 +3,8 @@
 
 import bpy
 
+from ..inherit_scale import has_mixed_inherit_scale
+
 # Import pose history system
 try:
     from ..pose_history import get_pose_history_list, has_shape_key_pose_history
@@ -59,25 +61,8 @@ def draw_pose_controls_ui(layout, context, props):
     
     armature = props.bone_armature_object
     
-    # Initialize warning state on first armature selection (using global cache now)
-    if armature:
-        try:
-            # Import the update function
-            from ..inherit_scale import update_inherit_scale_warning, get_inherit_scale_warning
-            update_inherit_scale_warning(armature)
-        except Exception as e:
-            print(f"Error initializing inherit scale warning: {e}")
-    
-    # Warning message if mixed state detected (from cache)
-    show_warning = False
-    if armature:
-        try:
-            from ..inherit_scale import get_inherit_scale_warning
-            show_warning = get_inherit_scale_warning(armature)
-            # DEBUG: Disabled for cleaner console output
-            # print(f"DEBUG UI: Checking warning for '{armature.name}': {show_warning}")
-        except Exception as e:
-            print(f"Error getting inherit scale warning: {e}")
+    # Bones are counted at draw time, so the warning follows every inherit scale change.
+    show_warning = armature is not None and has_mixed_inherit_scale(armature)
     
     if show_warning:
         warning_row = inherit_scale_box.row()

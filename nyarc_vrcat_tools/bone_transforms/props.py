@@ -8,7 +8,6 @@ import bpy
 from bpy.types import Context, Object, PropertyGroup
 
 from ..common import armature_poll
-from .inherit_scale import update_inherit_scale_warning
 from .pose_history import has_shape_key_pose_history
 
 
@@ -30,11 +29,6 @@ class PresetListItem(PropertyGroup):
 
 class BoneProps:
     """Bone tools part of NyarcToolsProperties"""
-
-    def armature_update_callback(self, context: Context) -> None:
-        """Called when armature selection changes - update inherit scale warning"""
-        if self.bone_armature_object:
-            update_inherit_scale_warning(self.bone_armature_object)
 
     def pose_history_enabled_callback(self, context: Context) -> None:
         # Turning history on explains it. Turning it off with stored entries says that they stay.
@@ -70,7 +64,6 @@ class BoneProps:
             description="Armature for Pose Mode Bone Editor and Clean Export",
             type=Object,
             poll=armature_poll,
-            update=armature_update_callback,
         )
         bone_preset_name: bpy.props.StringProperty(
             name="Preset Name", description="Name for the bone transform preset", default="BonePreset"
