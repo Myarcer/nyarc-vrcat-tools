@@ -3,6 +3,7 @@
 from ..common import register_classes, unregister_classes
 from .operators import CLASSES as OPERATORS
 from .operators import register_handlers, unregister_handlers
+from .props import cancel_timers
 from .ui import SHAPEKEY_UL_selection_list
 from .ui import draw_ui as draw_ui
 
@@ -16,4 +17,6 @@ def register() -> None:
 
 def unregister() -> None:
     unregister_handlers()
+    # A waiting timer would run addon code after the addon is gone.
+    cancel_timers()
     unregister_classes(_CLASSES)

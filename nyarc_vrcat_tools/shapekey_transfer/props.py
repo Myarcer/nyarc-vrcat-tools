@@ -1,7 +1,7 @@
 # Scene properties of Shape Key Transfer, with their update callbacks.
 # NyarcToolsProperties in props.py inherits ShapeKeyProps, so every name stays at scene.nyarc_tools_props.
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Generic, Literal, Protocol, TypeVar
 
@@ -39,20 +39,28 @@ def _clear_debug_colors(context: Context, target: Object | None) -> None:
 
 
 # A mode change from a property update or a panel draw fails, so a timer runs it on a later event loop tick.
+# Each timer is a module function, so a new request replaces the waiting one. A lambda per redraw piles up.
+_requests = {"paint_object": "", "paint_group": "", "edit_target": ""}
+
+
+def _restart(timer: Callable[[], None], first_interval: float) -> None:
+    if bpy.app.timers.is_registered(timer):
+        bpy.app.timers.unregister(timer)
+    bpy.app.timers.register(timer, first_interval=first_interval)
+
+
 def _deferred_exit_weight_paint() -> None:
     if bpy.context.mode == "PAINT_WEIGHT":
         bpy.ops.object.mode_set(mode="OBJECT")
 
 
 def schedule_exit_weight_paint() -> None:
-    if bpy.app.timers.is_registered(_deferred_exit_weight_paint):
-        bpy.app.timers.unregister(_deferred_exit_weight_paint)
-    bpy.app.timers.register(_deferred_exit_weight_paint, first_interval=0.01)
+    _restart(_deferred_exit_weight_paint, 0.01)
 
 
-def _deferred_enter_weight_paint(object_name: str, group_name: str) -> None:
-    target = bpy.data.objects.get(object_name)
-    view_layer = bpy.context.view_layer
+def _enter_weight_paint() -> None:
+    target = bpy.data.objects.get(_requests["paint_object"])
+    view_layer, group_name = bpy.context.view_layer, _requests["paint_group"]
     if target is None or view_layer is None:
         return
     if bpy.context.mode != "OBJECT":
@@ -68,19 +76,27 @@ def _deferred_enter_weight_paint(object_name: str, group_name: str) -> None:
 def schedule_enter_weight_paint(target: Object, group_name: str) -> None:
     if bpy.app.timers.is_registered(_deferred_exit_weight_paint):
         bpy.app.timers.unregister(_deferred_exit_weight_paint)
-    name = target.name
-    bpy.app.timers.register(lambda: _deferred_enter_weight_paint(name, group_name), first_interval=0.01)
+    _requests["paint_object"], _requests["paint_group"] = target.name, group_name
+    _restart(_enter_weight_paint, 0.01)
 
 
-def _set_edit_target(name: str) -> None:
-    props, target = nyarc_props(bpy.context), bpy.data.objects.get(name)
+def _set_edit_target() -> None:
+    props, target = nyarc_props(bpy.context), bpy.data.objects.get(_requests["edit_target"])
     if target and props.shapekey_edit_target_mesh != target:
         props.shapekey_edit_target_mesh = target
 
 
 def schedule_edit_target(name: str) -> None:
     # A panel draw cannot write properties, so a timer sets the Quick Edit target after the draw.
-    bpy.app.timers.register(lambda: _set_edit_target(name), first_interval=0.0)
+    _requests["edit_target"] = name
+    if not bpy.app.timers.is_registered(_set_edit_target):
+        bpy.app.timers.register(_set_edit_target, first_interval=0.0)
+
+
+def cancel_timers() -> None:
+    for timer in (_deferred_exit_weight_paint, _enter_weight_paint, _set_edit_target):
+        if bpy.app.timers.is_registered(timer):
+            bpy.app.timers.unregister(timer)
 
 
 def _on_skip_existing(self: "ShapeKeyProps", _context: Context) -> None:
