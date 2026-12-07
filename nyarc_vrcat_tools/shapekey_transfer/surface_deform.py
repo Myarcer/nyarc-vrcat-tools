@@ -73,8 +73,8 @@ def surface_deform_settings(props: ShapeKeyProps, policy: KeyPolicy) -> SurfaceD
     )
 
 
-# Context modes that come back after the block, as mode_set names.
-_RESTORED_MODES: dict[str, "ObjectModeItems"] = {"POSE": "POSE", "SCULPT": "SCULPT"}
+# Context modes that come back after the block. context.mode says EDIT_MESH where mode_set wants EDIT.
+_RESTORED_MODES: dict[str, "ObjectModeItems"] = {"EDIT_MESH": "EDIT", "POSE": "POSE", "SCULPT": "SCULPT"}
 
 
 @contextmanager

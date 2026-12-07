@@ -287,8 +287,10 @@ class MESH_OT_transfer_shape_key_robust(_Undoable, Operator):
         )
 
     def execute(self, context: Context) -> OpResult:
-        if context.mode != "OBJECT":
-            bpy.ops.object.mode_set(mode="OBJECT")
+        with object_mode(context):
+            return self._transfer(context)
+
+    def _transfer(self, context: Context) -> OpResult:
         if not robust.DEPENDENCIES_AVAILABLE:
             self.report({"ERROR"}, f"Missing dependencies: {', '.join(robust.get_import_errors())}")
             return _cancel(self, "Click 'Install Robust Dependencies' button to install")
