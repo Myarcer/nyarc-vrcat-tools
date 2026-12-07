@@ -1,805 +1,673 @@
 # Scene properties of Shape Key Transfer, with their update callbacks.
 # NyarcToolsProperties in props.py inherits ShapeKeyProps, so every name stays at scene.nyarc_tools_props.
 
+from collections.abc import Iterator
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Generic, Literal, Protocol, TypeVar
+
 import bpy
-from bpy.app import timers
-from bpy.props import PointerProperty, StringProperty, BoolProperty, EnumProperty, IntProperty, CollectionProperty, FloatProperty
-from bpy.types import PropertyGroup, Object
+from bpy.types import Context, Object, PropertyGroup
 
-from ..common import mesh_poll
+from ..common import mesh_poll, nyarc_props
+from .geometry import mesh_of
+from .masks import clear_match_quality, mask_name
+
+_Item = TypeVar("_Item", covariant=True)
+IslandMode = Literal["NONE", "EXCLUDE", "AVERAGE"]
 
 
-def skip_existing_update(self, context):
-    """Make Skip and Override mutually exclusive"""
+class _Items(Protocol, Generic[_Item]):
+    """Collection property as Blender gives it. Stubs leave out add, remove and clear."""
+
+    def __iter__(self) -> Iterator[_Item]: ...
+    def __len__(self) -> int: ...
+    def add(self) -> _Item: ...
+    def remove(self, index: int) -> None: ...
+    def clear(self) -> None: ...
+
+
+def redraw_view3d(context: Context) -> None:
+    for area in context.screen.areas if context.screen else ():
+        if area.type == "VIEW_3D":
+            area.tag_redraw()
+
+
+def _clear_debug_colors(context: Context, target: Object | None) -> None:
+    for obj in [target] if target else (context.scene.objects if context.scene else ()):
+        if obj.type == "MESH":
+            clear_match_quality(obj)
+
+
+# A mode change from a property update or a panel draw fails, so a timer runs it on a later event loop tick.
+def _deferred_exit_weight_paint() -> None:
+    if bpy.context.mode == "PAINT_WEIGHT":
+        bpy.ops.object.mode_set(mode="OBJECT")
+
+
+def schedule_exit_weight_paint() -> None:
+    if bpy.app.timers.is_registered(_deferred_exit_weight_paint):
+        bpy.app.timers.unregister(_deferred_exit_weight_paint)
+    bpy.app.timers.register(_deferred_exit_weight_paint, first_interval=0.01)
+
+
+def _deferred_enter_weight_paint(object_name: str, group_name: str) -> None:
+    target = bpy.data.objects.get(object_name)
+    view_layer = bpy.context.view_layer
+    if target is None or view_layer is None:
+        return
+    if bpy.context.mode != "OBJECT":
+        bpy.ops.object.mode_set(mode="OBJECT")
+    bpy.ops.object.select_all(action="DESELECT")
+    target.select_set(state=True)
+    view_layer.objects.active = target
+    if group_name in target.vertex_groups:
+        target.vertex_groups.active_index = target.vertex_groups[group_name].index
+    bpy.ops.object.mode_set(mode="WEIGHT_PAINT")
+
+
+def schedule_enter_weight_paint(target: Object, group_name: str) -> None:
+    if bpy.app.timers.is_registered(_deferred_exit_weight_paint):
+        bpy.app.timers.unregister(_deferred_exit_weight_paint)
+    name = target.name
+    bpy.app.timers.register(lambda: _deferred_enter_weight_paint(name, group_name), first_interval=0.01)
+
+
+def _set_edit_target(name: str) -> None:
+    props, target = nyarc_props(bpy.context), bpy.data.objects.get(name)
+    if target and props.shapekey_edit_target_mesh != target:
+        props.shapekey_edit_target_mesh = target
+
+
+def schedule_edit_target(name: str) -> None:
+    # A panel draw cannot write properties, so a timer sets the Quick Edit target after the draw.
+    bpy.app.timers.register(lambda: _set_edit_target(name), first_interval=0.0)
+
+
+def _on_skip_existing(self: "ShapeKeyProps", _context: Context) -> None:
     if self.shapekey_skip_existing and self.shapekey_override_existing:
         self.shapekey_override_existing = False
 
 
-def override_existing_update(self, context):
-    """Make Skip and Override mutually exclusive"""
+def _on_override_existing(self: "ShapeKeyProps", _context: Context) -> None:
     if self.shapekey_override_existing and self.shapekey_skip_existing:
         self.shapekey_skip_existing = False
 
 
-
-def deferred_exit_weight_paint():
-    """
-    Timer callback to exit WEIGHT_PAINT mode.
-    Runs with full operator context, so mode_set works reliably.
-    """
-    try:
-        print(f"[Timer] Current mode: {bpy.context.mode}")
-        if bpy.context.mode == 'PAINT_WEIGHT':  # Blender reports it as PAINT_WEIGHT
-            print("[Timer] Exiting PAINT_WEIGHT mode...")
-            bpy.ops.object.mode_set(mode='OBJECT')
-            print("[Timer] Successfully exited to OBJECT mode")
-        else:
-            print(f"[Timer] Not in PAINT_WEIGHT mode, skipping (mode={bpy.context.mode})")
-    except Exception as e:
-        print(f"[Timer] Error exiting weight paint mode: {e}")
-        import traceback
-        traceback.print_exc()
-    return None  # Don't repeat timer
+def _on_source(self: "ShapeKeyProps", context: Context) -> None:
+    self.update_shape_key_selections(context)
 
 
-def schedule_exit_weight_paint():
-    """
-    Schedule a deferred exit from WEIGHT_PAINT mode using a timer.
-    Safe to call from property update callbacks.
-    """
-    print(f"[Callback] Scheduling timer to exit WEIGHT_PAINT mode (current mode: {bpy.context.mode})")
-
-    # Unregister existing timer if present
-    if timers.is_registered(deferred_exit_weight_paint):
-        print("[Callback] Unregistering existing timer")
-        timers.unregister(deferred_exit_weight_paint)
-
-    # Schedule new timer to run after 0.01 seconds
-    timers.register(deferred_exit_weight_paint, first_interval=0.01)
-    print("[Callback] Timer registered to fire in 0.01s")
+def _on_target(_self: "ShapeKeyProps", context: Context) -> None:
+    if context.mode == "PAINT_WEIGHT":
+        schedule_exit_weight_paint()
+    # The old target is gone from the property, so every object loses its debug colors.
+    _clear_debug_colors(context, None)
+    redraw_view3d(context)
 
 
-def deferred_enter_weight_paint(target_obj_name, vgroup_name):
-    """
-    Timer callback to enter WEIGHT_PAINT mode with a specific vertex group active.
-    Runs with full operator context, so mode_set works reliably.
-    """
-    try:
-        print(f"[Timer] Entering WEIGHT_PAINT mode for {target_obj_name}")
-
-        # Get the target object
-        target_obj = bpy.data.objects.get(target_obj_name)
-        if not target_obj:
-            print(f"[Timer] Error: Object {target_obj_name} not found")
-            return None
-
-        # Ensure object mode first
-        if bpy.context.mode != 'OBJECT':
-            bpy.ops.object.mode_set(mode='OBJECT')
-
-        # Select and activate the object
-        bpy.ops.object.select_all(action='DESELECT')
-        target_obj.select_set(True)
-        bpy.context.view_layer.objects.active = target_obj
-
-        # Set active vertex group
-        vgroup = target_obj.vertex_groups.get(vgroup_name)
-        if vgroup:
-            target_obj.vertex_groups.active_index = vgroup.index
-            print(f"[Timer] Set active vertex group: {vgroup_name}")
-
-        # Enter WEIGHT_PAINT mode
-        bpy.ops.object.mode_set(mode='WEIGHT_PAINT')
-        print(f"[Timer] Successfully entered WEIGHT_PAINT mode")
-
-    except Exception as e:
-        print(f"[Timer] Error entering weight paint mode: {e}")
-        import traceback
-        traceback.print_exc()
-    return None  # Don't repeat timer
+def _on_temp_target(self: "ShapeKeyProps", _context: Context) -> None:
+    # The empty field adds a dropped mesh to the target list, then empties itself again.
+    dropped = self.temp_target_object
+    if dropped and (dropped == self.shapekey_source_object or self.add_target_object(dropped)):
+        self.temp_target_object = None
 
 
-def schedule_enter_weight_paint(target_obj, vgroup_name):
-    """
-    Schedule a deferred entry into WEIGHT_PAINT mode using a timer.
-    Safe to call from property update callbacks.
-    """
-    print(f"[Callback] Scheduling timer to enter WEIGHT_PAINT mode")
-
-    # Unregister existing timers if present
-    if timers.is_registered(deferred_exit_weight_paint):
-        print("[Callback] Unregistering exit timer")
-        timers.unregister(deferred_exit_weight_paint)
-
-    # Create a lambda that captures the object name (not the object itself)
-    timer_func = lambda: deferred_enter_weight_paint(target_obj.name, vgroup_name)
-
-    # Schedule new timer to run after 0.01 seconds
-    timers.register(timer_func, first_interval=0.01)
-    print("[Callback] Enter WEIGHT_PAINT timer registered to fire in 0.01s")
+def _on_shape_key(self: "ShapeKeyProps", context: Context) -> None:
+    # A shape key with a smoothing mask opens Weight Paint on that mask. Any other key closes it.
+    target, key = self.shapekey_target_object, picked_key(self)
+    group = mask_name(key or "")
+    has_mask = target is not None and key is not None and group in target.vertex_groups
+    if target and has_mask and context.mode != "PAINT_WEIGHT":
+        schedule_enter_weight_paint(target, group)
+    elif context.mode == "PAINT_WEIGHT" and not has_mask:
+        schedule_exit_weight_paint()
+    _clear_debug_colors(context, target)
 
 
-def clear_debug_vertex_colors(context, target_obj=None):
-    """
-    Clear Match Quality Debug vertex colors from objects.
-    Safe to call from update callbacks.
-
-    Args:
-        context: Blender context
-        target_obj: Specific object to clear (if None, clears all scene objects)
-    """
-    try:
-        from .robust.debug import clear_match_quality_debug
-
-        # Get objects to process
-        objects_to_clear = [target_obj] if target_obj else context.scene.objects
-
-        # Clear Match Quality Debug vertex colors
-        for obj in objects_to_clear:
-            if obj and obj.type == 'MESH':
-                # Dual compat: color_attributes (4.3+) or vertex_colors (4.2)
-                vcol_collection = getattr(obj.data, 'color_attributes', None) or getattr(obj.data, 'vertex_colors', None)
-                if vcol_collection and "RobustTransfer_MatchQuality" in vcol_collection:
-                    clear_match_quality_debug(obj)
-
-    except Exception as e:
-        print(f"Error clearing debug vertex colors: {e}")
+def _on_robust_toggle(self: "ShapeKeyProps", context: Context) -> None:
+    if context.mode == "PAINT_WEIGHT":
+        schedule_exit_weight_paint()
+    _clear_debug_colors(context, self.shapekey_target_object)
 
 
-def robust_show_debug_update(self, context):
-    """Clean up debug visualization when checkbox is disabled"""
+def _on_show_debug(self: "ShapeKeyProps", context: Context) -> None:
     if not self.robust_show_debug:
-        clear_debug_vertex_colors(context)
+        _clear_debug_colors(context, None)
 
 
-def robust_transfer_toggle_update(self, context):
-    """Clear visualizations when toggling between robust and normal transfer"""
-    print(f"\n=== robust_transfer_toggle_update CALLED ===")
-    print(f"Current mode: {context.mode}")
-    print(f"use_robust_transfer value: {self.shapekey_use_robust_transfer}")
-
-    # Schedule deferred exit from weight paint mode (works reliably)
-    if context.mode == 'PAINT_WEIGHT':  # Blender reports it as PAINT_WEIGHT
-        schedule_exit_weight_paint()
-
-    # Clear debug colors
-    if hasattr(self, 'shapekey_target_object') and self.shapekey_target_object:
-        clear_debug_vertex_colors(context, self.shapekey_target_object)
-    else:
-        clear_debug_vertex_colors(context)
-
-    print(f"=== robust_transfer_toggle_update DONE ===\n")
+def _on_edit_mode_type(self: "ShapeKeyProps", context: Context) -> None:
+    # Edit and Sculpt switch live while the user already edits a shape key.
+    wanted = self.shapekey_edit_mode_type
+    if (context.mode, wanted) in (("EDIT_MESH", "SCULPT"), ("SCULPT", "EDIT")):
+        bpy.ops.object.mode_set(mode="OBJECT")
+        bpy.ops.object.mode_set(mode=wanted)
 
 
-def shapekey_changed_update(self, context):
-    """Clear visualizations when shape key selection changes"""
-    print(f"\n=== shapekey_changed_update CALLED ===")
-    print(f"Current mode: {context.mode}")
-    print(f"shape_key value: {self.shapekey_shape_key}")
+def _on_symmetry(self: "ShapeKeyProps", context: Context) -> None:
+    obj = context.object
+    if context.mode in ("EDIT_MESH", "SCULPT") and obj and obj.type == "MESH":
+        mesh = mesh_of(obj)
+        mesh.use_mirror_x = self.shapekey_edit_symmetry_x
+        mesh.use_mirror_y = self.shapekey_edit_symmetry_y
+        mesh.use_mirror_z = self.shapekey_edit_symmetry_z
 
-    # Check if target object has a smoothing mask for this shape key
-    target_obj = self.shapekey_target_object if hasattr(self, 'shapekey_target_object') else None
-    shape_key_name = self.shapekey_shape_key if hasattr(self, 'shapekey_shape_key') else None
 
-    has_smoothing_mask = False
-    if target_obj and shape_key_name and shape_key_name != "NONE":
-        vgroup_name = f"Smooth_{shape_key_name}"
-        if vgroup_name in target_obj.vertex_groups:
-            has_smoothing_mask = True
-            print(f"[Callback] Found smoothing mask: {vgroup_name}")
-
-    if has_smoothing_mask and context.mode != 'PAINT_WEIGHT':
-        # Auto-return to WEIGHT_PAINT mode for this shape key's mask
-        print(f"[Callback] Scheduling return to WEIGHT_PAINT mode for smoothing mask")
-        schedule_enter_weight_paint(target_obj, vgroup_name)
-    elif context.mode == 'PAINT_WEIGHT' and not has_smoothing_mask:
-        # Exit WEIGHT_PAINT mode if no mask exists for this shape key
-        print(f"[Callback] No smoothing mask found, scheduling exit from WEIGHT_PAINT mode")
-        schedule_exit_weight_paint()
-
-    # Clear debug colors
-    if target_obj:
-        clear_debug_vertex_colors(context, target_obj)
-    else:
-        clear_debug_vertex_colors(context)
-
-    print(f"=== shapekey_changed_update DONE ===\n")
+def _on_target_item(_self: "ShapeKeyTargetItem", context: Context) -> None:
+    # The shape key list marks keys by how many targets have them, so it draws again.
+    redraw_view3d(context)
 
 
 class ShapeKeyTargetItem(PropertyGroup):
     """Individual target object for shape key transfer"""
-    
-    def target_object_update_callback(self, context):
-        """Called when individual target object changes - force UI refresh for red/white markings"""
-        try:
-            # Force UI redraw to update red/white shape key markings
-            for area in context.screen.areas:
-                if area.type == 'VIEW_3D':
-                    area.tag_redraw()
-        except Exception as e:
-            print(f"Error refreshing UI after target item change: {e}")
-    
-    target_object: PointerProperty(
-        name="Target Mesh",
-        description="Mesh to transfer shape keys to",
-        type=Object,
-        poll=mesh_poll,
-        update=target_object_update_callback
-    )
+
+    if TYPE_CHECKING:
+        target_object: Object | None
+    else:
+        target_object: bpy.props.PointerProperty(
+            name="Target Mesh",
+            description="Mesh to transfer shape keys to",
+            type=Object,
+            poll=mesh_poll,
+            update=_on_target_item,
+        )
 
 
 class ShapeKeySelectionItem(PropertyGroup):
     """Individual shape key selection state"""
-    name: StringProperty(
-        name="Shape Key Name",
-        description="Name of the shape key"
-    )
-    
-    selected: BoolProperty(
-        name="Selected",
-        description="Whether this shape key is selected for transfer",
-        default=False
-    )
+
+    if TYPE_CHECKING:
+        name: str
+        selected: bool
+    else:
+        name: bpy.props.StringProperty(name="Shape Key Name", description="Name of the shape key")
+        selected: bpy.props.BoolProperty(
+            name="Selected", description="Whether this shape key is selected for transfer", default=False
+        )
 
 
 class ShapeKeyProps:
     """Shape Key Transfer part of NyarcToolsProperties"""
 
-    def shapekey_source_update_callback(self, context):
-        """Called when source object changes - update shape key selections"""
-        try:
-            self.update_shape_key_selections(context)
-        except Exception as e:
-            print(f"Error updating shape key selections: {e}")
-    
-    def shapekey_target_update_callback(self, context):
-        """Called when target object changes - clear visualizations and refresh UI"""
-        print(f"\n=== shapekey_target_update_callback CALLED ===")
-        print(f"Current mode: {context.mode}")
-        print(f"target_object: {self.shapekey_target_object}")
+    if TYPE_CHECKING:
+        shapekey_source_object: Object | None
+        shapekey_target_object: Object | None
+        temp_target_object: Object | None
+        shapekey_shape_key: str
+        shapekey_target_objects: _Items[ShapeKeyTargetItem]
+        shapekey_selected_keys: _Items[ShapeKeySelectionItem]
+        shapekey_multi_mode: bool
+        shapekey_skip_existing: bool
+        shapekey_override_existing: bool
+        shapekey_show_advanced: bool
+        shapekey_show_surface_deform: bool
+        shapekey_show_smoothing: bool
+        shapekey_show_island_handling: bool
+        shapekey_show_preprocessing: bool
+        shapekey_surface_deform_strength: float
+        shapekey_surface_deform_falloff: float
+        shapekey_partial_island_mode: IslandMode
+        shapekey_partial_island_threshold: float
+        shapekey_smooth_boundary: bool
+        shapekey_smooth_iterations: int
+        shapekey_smooth_boundary_width: int
+        shapekey_auto_blur_mask: bool
+        shapekey_blur_iterations: int
+        shapekey_use_subdivision: bool
+        shapekey_subdivision_levels: int
+        shapekey_subdivision_simple: bool
+        shapekey_use_displace: bool
+        shapekey_displace_strength: float
+        shapekey_displace_midlevel: float
+        shapekey_displace_direction: Literal["X", "Y", "Z", "NORMAL"]
+        shapekey_active_index: int
+        shapekey_workspace_expanded: bool
+        shapekey_sync_enabled: bool
+        shapekey_help_expanded: bool
+        shapekey_edit_target_mesh: Object | None
+        shapekey_edit_mode_type: Literal["EDIT", "SCULPT"]
+        shapekey_edit_symmetry_x: bool
+        shapekey_edit_symmetry_y: bool
+        shapekey_edit_symmetry_z: bool
+        shapekey_edit_prev_key_name: str
+        shapekey_edit_prev_target_name: str
+        shapekey_use_robust_transfer: bool
+        robust_distance_threshold: float
+        robust_auto_tune_distance: bool
+        robust_normal_threshold: float
+        robust_use_pointcloud: bool
+        robust_smooth_iterations: int
+        robust_show_debug: bool
+        robust_handle_islands: bool
+    else:
+        shapekey_source_object: bpy.props.PointerProperty(
+            name="Source Mesh",
+            description="Mesh with shape keys to transfer from (drag from Outliner)",
+            type=Object,
+            poll=mesh_poll,
+            update=_on_source,
+        )
+        shapekey_target_object: bpy.props.PointerProperty(
+            name="Target Mesh",
+            description="Mesh to transfer shape keys to (drag from Outliner)",
+            type=Object,
+            poll=mesh_poll,
+            update=_on_target,
+        )
+        temp_target_object: bpy.props.PointerProperty(
+            name="Add Target Mesh",
+            description="Drag mesh here to add as target",
+            type=Object,
+            poll=mesh_poll,
+            update=_on_temp_target,
+        )
+        # Blender stores an enum value as item index. "NONE" stays first, so old files keep their choice.
+        shapekey_shape_key: bpy.props.EnumProperty(
+            name="Shape Key",
+            description="Shape key to transfer",
+            items=lambda self, context: self.get_shape_keys(context),
+            default=0,
+            update=_on_shape_key,
+        )
+        shapekey_target_objects: bpy.props.CollectionProperty(
+            name="Target Objects",
+            description="Collection of target meshes for batch transfer",
+            type=ShapeKeyTargetItem,
+        )
+        shapekey_selected_keys: bpy.props.CollectionProperty(
+            name="Selected Shape Keys",
+            description="Collection of selected shape keys for batch transfer",
+            type=ShapeKeySelectionItem,
+        )
+        shapekey_multi_mode: bpy.props.BoolProperty(
+            name="Multi-Target Mode",
+            description="Enable multi-target and multi-shape key transfer mode",
+            default=True,
+        )
+        shapekey_skip_existing: bpy.props.BoolProperty(
+            name="Skip Existing",
+            description=(
+                "Skip transfer if shape key already exists on target (mutually exclusive with Override)"
+            ),
+            default=True,
+            update=_on_skip_existing,
+        )
+        shapekey_override_existing: bpy.props.BoolProperty(
+            name="Override Existing",
+            description="Replace existing shape keys with the same name (mutually exclusive with Skip)",
+            default=False,
+            update=_on_override_existing,
+        )
+        shapekey_show_advanced: bpy.props.BoolProperty(
+            name="Show Advanced Options",
+            description=(
+                "Show advanced transfer options including Surface Deform parameters and pre-processing"
+            ),
+            default=False,
+        )
+        shapekey_show_surface_deform: bpy.props.BoolProperty(
+            name="Show Surface Deform Parameters",
+            description="Show Surface Deform modifier parameters",
+            default=False,
+        )
+        shapekey_show_smoothing: bpy.props.BoolProperty(
+            name="Show Post-Transfer Smoothing",
+            description="Show post-transfer smoothing options",
+            default=False,
+        )
+        shapekey_show_island_handling: bpy.props.BoolProperty(
+            name="Show Partial Island Handling",
+            description="Show partial island handling options",
+            default=False,
+        )
+        shapekey_show_preprocessing: bpy.props.BoolProperty(
+            name="Show Pre-processing", description="Show pre-processing options panel", default=False
+        )
+        shapekey_surface_deform_strength: bpy.props.FloatProperty(
+            name="Surface Deform Strength",
+            description="Surface Deform modifier strength - controls transfer intensity",
+            default=1.0,
+            min=0.0,
+            max=1.0,
+        )
+        shapekey_surface_deform_falloff: bpy.props.FloatProperty(
+            name="Surface Deform Falloff",
+            description=(
+                "Surface Deform falloff distance - lower values = smoother transitions on clothing edges"
+            ),
+            default=2.5,
+            min=0.1,
+            max=16.0,
+        )
+        shapekey_partial_island_mode: bpy.props.EnumProperty(
+            name="Partial Island Handling",
+            description=(
+                "[WIP] How to handle small mesh islands that are partially deformed (buttons, belts, etc.)"
+            ),
+            items=[
+                ("NONE", "None", "Don't modify partially moved islands"),
+                ("EXCLUDE", "Exclude", "Reset partially moved islands to basis (no deformation)"),
+                (
+                    "AVERAGE",
+                    "Average",
+                    "Apply average displacement to entire island (move together uniformly)",
+                ),
+            ],
+            default="NONE",
+        )
+        shapekey_partial_island_threshold: bpy.props.FloatProperty(
+            name="Island Size Threshold",
+            description=(
+                "Maximum percentage of total mesh for an island to be considered 'small' (0.005 = 0.5%)"
+            ),
+            default=0.05,
+            min=0.005,
+            max=0.20,
+            precision=3,
+        )
+        shapekey_smooth_boundary: bpy.props.BoolProperty(
+            name="Smooth Cutoff Lines",
+            description="Automatically smooth hard cutoff lines after transfer (post-processing)",
+            default=False,
+        )
+        shapekey_smooth_iterations: bpy.props.IntProperty(
+            name="Smoothing Iterations",
+            description=(
+                "Number of smoothing passes to apply to boundary region (each button click applies this many "
+                "iterations)"
+            ),
+            default=2,
+            min=1,
+            max=10,
+        )
+        shapekey_smooth_boundary_width: bpy.props.IntProperty(
+            name="Boundary Width",
+            description="Number of vertex rings around cutoff line to smooth (larger = wider transition)",
+            default=2,
+            min=1,
+            max=10,
+        )
+        shapekey_auto_blur_mask: bpy.props.BoolProperty(
+            name="Auto-Blur Mask",
+            description=(
+                "Automatically blur the generated smoothing mask for softer transitions (recommended)"
+            ),
+            default=True,
+        )
+        shapekey_blur_iterations: bpy.props.IntProperty(
+            name="Blur Iterations",
+            description="Number of blur passes to apply to smoothing mask",
+            default=2,
+            min=1,
+            max=5,
+        )
+        shapekey_use_subdivision: bpy.props.BoolProperty(
+            name="Use Subdivision",
+            description=(
+                "Add subdivision to source mesh for better transfer quality (works on temporary copy)"
+            ),
+            default=False,
+        )
+        shapekey_subdivision_levels: bpy.props.IntProperty(
+            name="Subdivision Levels",
+            description="Number of subdivision levels to apply",
+            default=1,
+            min=0,
+            max=6,
+        )
+        shapekey_subdivision_simple: bpy.props.BoolProperty(
+            name="Simple Subdivision",
+            description="Use simple subdivision instead of Catmull-Clark",
+            default=False,
+        )
+        shapekey_use_displace: bpy.props.BoolProperty(
+            name="Use Displace",
+            description="Displace source geometry to get closer to target (works on temporary copy)",
+            default=False,
+        )
+        shapekey_displace_strength: bpy.props.FloatProperty(
+            name="Displace Strength", description="Strength of displacement", default=0.01, min=0.0, max=1.0
+        )
+        shapekey_displace_midlevel: bpy.props.FloatProperty(
+            name="Displace Midlevel", description="Midlevel for displacement", default=0.8, min=0.0, max=1.0
+        )
+        shapekey_displace_direction: bpy.props.EnumProperty(
+            name="Displace Direction",
+            description="Direction of displacement",
+            items=[
+                ("X", "X", "Displace along X-axis"),
+                ("Y", "Y", "Displace along Y-axis"),
+                ("Z", "Z", "Displace along Z-axis"),
+                ("NORMAL", "Normal", "Displace along vertex normals"),
+            ],
+            default="NORMAL",
+        )
+        shapekey_active_index: bpy.props.IntProperty(
+            name="Active Shape Key Index",
+            description="Currently active shape key in the scrollable list",
+            default=0,
+            min=0,
+        )
+        shapekey_workspace_expanded: bpy.props.BoolProperty(
+            name="Show Shape Key Workspace",
+            description="Show the Shape Key Workspace panel (preview, sync, and quick edit)",
+            default=False,
+        )
+        shapekey_sync_enabled: bpy.props.BoolProperty(
+            name="Enable Sync",
+            description="Enable live synchronization of shape key values between meshes",
+            default=False,
+        )
+        shapekey_help_expanded: bpy.props.BoolProperty(
+            name="Show Help", description="Show/hide help information panel", default=False
+        )
+        shapekey_edit_target_mesh: bpy.props.PointerProperty(
+            name="Edit Target Mesh",
+            description="Mesh to enter edit/sculpt mode on for shape key editing",
+            type=Object,
+            poll=mesh_poll,
+        )
+        shapekey_edit_mode_type: bpy.props.EnumProperty(
+            name="Edit Mode",
+            description="Mode to enter for shape key editing",
+            items=[
+                ("EDIT", "Edit Mode", "Enter Edit Mode for vertex-level editing"),
+                ("SCULPT", "Sculpt Mode", "Enter Sculpt Mode for brush-based editing"),
+            ],
+            default="SCULPT",
+            update=_on_edit_mode_type,
+        )
+        shapekey_edit_symmetry_x: bpy.props.BoolProperty(
+            name="X",
+            description="Auto-enable X axis symmetry when entering edit mode",
+            default=True,
+            update=_on_symmetry,
+        )
+        shapekey_edit_symmetry_y: bpy.props.BoolProperty(
+            name="Y",
+            description="Auto-enable Y axis symmetry when entering edit mode",
+            default=False,
+            update=_on_symmetry,
+        )
+        shapekey_edit_symmetry_z: bpy.props.BoolProperty(
+            name="Z",
+            description="Auto-enable Z axis symmetry when entering edit mode",
+            default=False,
+            update=_on_symmetry,
+        )
+        shapekey_edit_prev_key_name: bpy.props.StringProperty(
+            name="Previous Shape Key Name",
+            description="Name of shape key being edited (for restore on exit)",
+            default="",
+        )
+        shapekey_edit_prev_target_name: bpy.props.StringProperty(
+            name="Previous Edit Target",
+            description="Name of mesh being edited (for restore on exit)",
+            default="",
+        )
+        shapekey_use_robust_transfer: bpy.props.BoolProperty(
+            name="Use Robust Transfer",
+            description=(
+                "Use harmonic inpainting for smooth boundary transfer (replaces Advanced Options when "
+                "enabled)"
+            ),
+            default=False,
+            update=_on_robust_toggle,
+        )
+        robust_distance_threshold: bpy.props.FloatProperty(
+            name="Distance Threshold",
+            description=(
+                "Maximum allowed distance between source and destination vertex (meters). Lower values = "
+                "stricter matching, smoother inpainting results. Use Auto-Tune button for optimal value"
+            ),
+            default=0.05,
+            min=0.0001,
+            max=0.1,
+            precision=4,
+            subtype="DISTANCE",
+        )
+        robust_auto_tune_distance: bpy.props.BoolProperty(
+            name="Auto-Tune Distance",
+            description=(
+                "Automatically compute distance threshold per target mesh based on vertex spacing (2× "
+                "median). When enabled, the manual slider is ignored and the threshold is recalculated for "
+                "each target on transfer"
+            ),
+            default=True,
+        )
+        robust_normal_threshold: bpy.props.FloatProperty(
+            name="Normal Threshold",
+            description=(
+                "Minimum surface alignment between source and destination vertices (0=opposite directions, "
+                "1=parallel). Higher values = stricter angle matching. 0.5 allows up to 60° difference, "
+                "0.866 allows up to 30°"
+            ),
+            default=0.5,
+            min=0.0,
+            max=1.0,
+            precision=3,
+            subtype="FACTOR",
+        )
+        robust_use_pointcloud: bpy.props.BoolProperty(
+            name="Point Cloud Laplacian",
+            description=(
+                "Use distance-based smoothing instead of mesh connectivity. Enable for disconnected mesh "
+                "parts (buttons, patches) or if standard mode produces artifacts. Slower but more robust"
+            ),
+            default=False,
+        )
+        robust_smooth_iterations: bpy.props.IntProperty(
+            name="Post-Smooth Iterations",
+            description=(
+                "Additional smoothing passes after harmonic inpainting (0 recommended - harmonic inpainting "
+                "already produces smooth results). Higher values may blur shape key details"
+            ),
+            default=0,
+            min=0,
+            max=10,
+        )
+        robust_show_debug: bpy.props.BoolProperty(
+            name="Show Match Quality Debug",
+            description=(
+                "Visualize match quality with vertex colors (Blue=perfect match, Green=good, "
+                "Yellow=acceptable, Red=inpainted region). Auto-clears when disabled"
+            ),
+            default=False,
+            update=_on_show_debug,
+        )
+        robust_handle_islands: bpy.props.BoolProperty(
+            name="Handle Unmatched Islands",
+            description=(
+                "Automatically detect disconnected mesh parts (buttons, patches) with poor match coverage "
+                "and enable Point Cloud Laplacian for them. Prevents clipping artifacts on small parts"
+            ),
+            default=True,
+        )
 
-        try:
-            # Schedule deferred exit from weight paint mode (works reliably)
-            if context.mode == 'PAINT_WEIGHT':  # Blender reports it as PAINT_WEIGHT
-                schedule_exit_weight_paint()
+    def get_shape_keys(self, context: Context) -> list[tuple[str, str, str]]:
+        """Items of the shape key dropdown: each key of the source except Basis."""
+        names = _source_key_names(self)
+        items = [(name, name, f"Shape key: {name}") for name in names]
+        return [("NONE", "Select Shape Key", "Select a shape key"), *items]
 
-            # Clear debug colors from the old target (clear all to be safe)
-            clear_debug_vertex_colors(context)
-
-            # Force UI redraw to update red/white shape key markings
-            for area in context.screen.areas:
-                if area.type == 'VIEW_3D':
-                    area.tag_redraw()
-        except Exception as e:
-            print(f"Error refreshing UI after target change: {e}")
-
-        print(f"=== shapekey_target_update_callback DONE ===\n")
-    
-    # Shape Key Transfer Properties (prefixed to avoid conflicts)
-    shapekey_source_object: PointerProperty(
-        name="Source Mesh",
-        description="Mesh with shape keys to transfer from (drag from Outliner)",
-        type=Object,
-        poll=mesh_poll,
-        update=shapekey_source_update_callback
-    )
-    
-    shapekey_target_object: PointerProperty(
-        name="Target Mesh", 
-        description="Mesh to transfer shape keys to (drag from Outliner)",
-        type=Object,
-        poll=mesh_poll,
-        update=shapekey_target_update_callback
-    )
-    
-    # Temporary target object for the empty drag & drop field
-    temp_target_object: PointerProperty(
-        name="Add Target Mesh",
-        description="Drag mesh here to add as target",
-        type=Object,
-        poll=mesh_poll,
-        update=lambda self, context: self.on_temp_target_changed(context)
-    )
-    
-    shapekey_shape_key: EnumProperty(
-        name="Shape Key",
-        description="Shape key to transfer",
-        items=lambda self, context: self.get_shape_keys(context),
-        default=0,
-        update=shapekey_changed_update
-    )
-    
-    # Multi-target and multi-shape key properties
-    shapekey_target_objects: CollectionProperty(
-        name="Target Objects",
-        description="Collection of target meshes for batch transfer",
-        type=ShapeKeyTargetItem
-    )
-    
-    shapekey_selected_keys: CollectionProperty(
-        name="Selected Shape Keys",
-        description="Collection of selected shape keys for batch transfer",
-        type=ShapeKeySelectionItem
-    )
-    
-    # UI mode toggle
-    shapekey_multi_mode: BoolProperty(
-        name="Multi-Target Mode",
-        description="Enable multi-target and multi-shape key transfer mode",
-        default=True
-    )
-    
-    # Transfer options (mutually exclusive)
-    shapekey_skip_existing: BoolProperty(
-        name="Skip Existing",
-        description="Skip transfer if shape key already exists on target (mutually exclusive with Override)",
-        default=True,  # Default to True - most common use case
-        update=skip_existing_update
-    )
-
-    shapekey_override_existing: BoolProperty(
-        name="Override Existing",
-        description="Replace existing shape keys with the same name (mutually exclusive with Skip)",
-        default=False,
-        update=override_existing_update
-    )
-
-    # Advanced Options toggle
-    shapekey_show_advanced: BoolProperty(
-        name="Show Advanced Options",
-        description="Show advanced transfer options including Surface Deform parameters and pre-processing",
-        default=False
-    )
-
-    # Advanced Options subsection toggles
-    shapekey_show_surface_deform: BoolProperty(
-        name="Show Surface Deform Parameters",
-        description="Show Surface Deform modifier parameters",
-        default=False
-    )
-
-    shapekey_show_smoothing: BoolProperty(
-        name="Show Post-Transfer Smoothing",
-        description="Show post-transfer smoothing options",
-        default=False
-    )
-
-    shapekey_show_island_handling: BoolProperty(
-        name="Show Partial Island Handling",
-        description="Show partial island handling options",
-        default=False
-    )
-
-    shapekey_show_preprocessing: BoolProperty(
-        name="Show Pre-processing Modifiers",
-        description="Show pre-processing modifier options",
-        default=False
-    )
-
-    # Surface Deform parameters (Advanced Options)
-    shapekey_surface_deform_strength: FloatProperty(
-        name="Surface Deform Strength",
-        description="Surface Deform modifier strength - controls transfer intensity",
-        default=1.0,
-        min=0.0,
-        max=1.0
-    )
-
-    shapekey_surface_deform_falloff: FloatProperty(
-        name="Surface Deform Falloff",
-        description="Surface Deform falloff distance - lower values = smoother transitions on clothing edges",
-        default=2.5,
-        min=0.1,
-        max=16.0
-    )
-
-    # Post-transfer cleanup (Advanced Options)
-    shapekey_partial_island_mode: EnumProperty(
-        name="Partial Island Handling",
-        description="[WIP] How to handle small mesh islands that are partially deformed (buttons, belts, etc.)",
-        items=[
-            ('NONE', "None", "Don't modify partially moved islands"),
-            ('EXCLUDE', "Exclude", "Reset partially moved islands to basis (no deformation)"),
-            ('AVERAGE', "Average", "Apply average displacement to entire island (move together uniformly)"),
-        ],
-        default='NONE'
-    )
-
-    shapekey_partial_island_threshold: FloatProperty(
-        name="Island Size Threshold",
-        description="Maximum percentage of total mesh for an island to be considered 'small' (0.005 = 0.5%)",
-        default=0.05,
-        min=0.005,
-        max=0.20,
-        precision=3
-    )
-
-    # Post-transfer smoothing (Advanced Options)
-    shapekey_smooth_boundary: BoolProperty(
-        name="Smooth Cutoff Lines",
-        description="Automatically smooth hard cutoff lines after transfer (post-processing)",
-        default=False
-    )
-
-    shapekey_smooth_iterations: IntProperty(
-        name="Smoothing Iterations",
-        description="Number of smoothing passes to apply to boundary region (each button click applies this many iterations)",
-        default=2,
-        min=1,
-        max=10
-    )
-
-    shapekey_smooth_boundary_width: IntProperty(
-        name="Boundary Width",
-        description="Number of vertex rings around cutoff line to smooth (larger = wider transition)",
-        default=2,
-        min=1,
-        max=10
-    )
-
-    shapekey_auto_blur_mask: BoolProperty(
-        name="Auto-Blur Mask",
-        description="Automatically blur the generated smoothing mask for softer transitions (recommended)",
-        default=True
-    )
-
-    shapekey_blur_iterations: IntProperty(
-        name="Blur Iterations",
-        description="Number of blur passes to apply to smoothing mask",
-        default=2,
-        min=1,
-        max=5
-    )
-
-    # Pre-processing options (quality enhancement)
-    shapekey_use_subdivision: BoolProperty(
-        name="Use Subdivision",
-        description="Add subdivision to source mesh for better transfer quality (works on temporary copy)",
-        default=False
-    )
-
-    shapekey_subdivision_levels: IntProperty(
-        name="Subdivision Levels",
-        description="Number of subdivision levels to apply",
-        default=1,
-        min=0,
-        max=6
-    )
-
-    shapekey_subdivision_simple: BoolProperty(
-        name="Simple Subdivision",
-        description="Use simple subdivision instead of Catmull-Clark",
-        default=False
-    )
-
-    shapekey_use_displace: BoolProperty(
-        name="Use Displace",
-        description="Displace source geometry to get closer to target (works on temporary copy)",
-        default=False
-    )
-
-    shapekey_displace_strength: FloatProperty(
-        name="Displace Strength",
-        description="Strength of displacement",
-        default=0.01,
-        min=0.0,
-        max=1.0
-    )
-
-    shapekey_displace_midlevel: FloatProperty(
-        name="Displace Midlevel",
-        description="Midlevel for displacement",
-        default=0.8,
-        min=0.0,
-        max=1.0
-    )
-
-    shapekey_displace_direction: EnumProperty(
-        name="Displace Direction",
-        description="Direction of displacement",
-        items=[
-            ('X', "X", "Displace along X-axis"),
-            ('Y', "Y", "Displace along Y-axis"),
-            ('Z', "Z", "Displace along Z-axis"),
-            ('NORMAL', "Normal", "Displace along vertex normals")
-        ],
-        default='NORMAL'
-    )
-
-    shapekey_show_preprocessing: BoolProperty(
-        name="Show Pre-processing",
-        description="Show pre-processing options panel",
-        default=False
-    )
-
-    # Active index for scrollable shape key list
-    shapekey_active_index: IntProperty(
-        name="Active Shape Key Index",
-        description="Currently active shape key in the scrollable list",
-        default=0,
-        min=0
-    )
-    
-    # Shape Key Workspace properties (preview, sync, and quick edit)
-    shapekey_workspace_expanded: BoolProperty(
-        name="Show Shape Key Workspace",
-        description="Show the Shape Key Workspace panel (preview, sync, and quick edit)",
-        default=False
-    )
-    
-    shapekey_preview_mode: BoolProperty(
-        name="Show Live Preview",
-        description="Show live shape key synchronization preview panel",
-        default=False
-    )
-    
-    shapekey_sync_enabled: BoolProperty(
-        name="Enable Sync",
-        description="Enable live synchronization of shape key values between meshes",
-        default=False
-    )
-    
-    shapekey_help_expanded: BoolProperty(
-        name="Show Help",
-        description="Show/hide help information panel",
-        default=False
-    )
-    
-    # Quick Shape Key Edit properties
-    shapekey_quick_edit_expanded: BoolProperty(
-        name="Show Quick Edit",
-        description="Show the quick shape key edit section",
-        default=False
-    )
-    
-    shapekey_edit_target_mesh: PointerProperty(
-        name="Edit Target Mesh",
-        description="Mesh to enter edit/sculpt mode on for shape key editing",
-        type=Object,
-        poll=mesh_poll,
-    )
-    
-    shapekey_edit_mode_type: EnumProperty(
-        name="Edit Mode",
-        description="Mode to enter for shape key editing",
-        items=[
-            ('EDIT', "Edit Mode", "Enter Edit Mode for vertex-level editing"),
-            ('SCULPT', "Sculpt Mode", "Enter Sculpt Mode for brush-based editing"),
-        ],
-        default='SCULPT',
-        update=lambda self, ctx: self._mode_type_update(ctx)
-    )
-    
-    def _mode_type_update(self, context):
-        """Switch mode live when toggling Edit/Sculpt while already in edit or sculpt"""
-        import bpy
-        if context.mode == 'EDIT_MESH' and self.shapekey_edit_mode_type == 'SCULPT':
-            bpy.ops.object.mode_set(mode='OBJECT')
-            bpy.ops.object.mode_set(mode='SCULPT')
-        elif context.mode == 'SCULPT' and self.shapekey_edit_mode_type == 'EDIT':
-            bpy.ops.object.mode_set(mode='OBJECT')
-            bpy.ops.object.mode_set(mode='EDIT')
-    
-    def _symmetry_update(self, context):
-        """Update mesh symmetry live when toggling in edit/sculpt mode"""
-        if context.mode in ('EDIT_MESH', 'SCULPT') and context.object and context.object.type == 'MESH':
-            mesh = context.object.data
-            mesh.use_mirror_x = self.shapekey_edit_symmetry_x
-            mesh.use_mirror_y = self.shapekey_edit_symmetry_y
-            mesh.use_mirror_z = self.shapekey_edit_symmetry_z
-    
-    shapekey_edit_symmetry_x: BoolProperty(
-        name="X",
-        description="Auto-enable X axis symmetry when entering edit mode",
-        default=True,
-        update=lambda self, ctx: type(self)._symmetry_update(self, ctx)
-    )
-    
-    shapekey_edit_symmetry_y: BoolProperty(
-        name="Y",
-        description="Auto-enable Y axis symmetry when entering edit mode",
-        default=False,
-        update=lambda self, ctx: type(self)._symmetry_update(self, ctx)
-    )
-    
-    shapekey_edit_symmetry_z: BoolProperty(
-        name="Z",
-        description="Auto-enable Z axis symmetry when entering edit mode",
-        default=False,
-        update=lambda self, ctx: type(self)._symmetry_update(self, ctx)
-    )
-    
-    # Track previous shape key value for restore on exit
-    shapekey_edit_prev_value: FloatProperty(
-        name="Previous Shape Key Value",
-        description="Stored value of shape key before entering edit mode",
-        default=0.0
-    )
-    
-    shapekey_edit_prev_key_name: StringProperty(
-        name="Previous Shape Key Name",
-        description="Name of shape key being edited (for restore on exit)",
-        default=""
-    )
-    
-    shapekey_edit_prev_target_name: StringProperty(
-        name="Previous Edit Target",
-        description="Name of mesh being edited (for restore on exit)",
-        default=""
-    )
-    
-
-    # ===== ROBUST SHAPE KEY TRANSFER PROPERTIES =====
-    # Harmonic inpainting-based transfer for smooth boundaries
-
-    shapekey_use_robust_transfer: BoolProperty(
-        name="Use Robust Transfer",
-        description="Use harmonic inpainting for smooth boundary transfer (replaces Advanced Options when enabled)",
-        default=False,
-        update=robust_transfer_toggle_update
-    )
-
-    robust_distance_threshold: FloatProperty(
-        name="Distance Threshold",
-        description="Maximum allowed distance between source and destination vertex (meters). Lower values = stricter matching, smoother inpainting results. Use Auto-Tune button for optimal value",
-        default=0.05,
-        min=0.0001,
-        max=0.1,
-        precision=4,
-        subtype='DISTANCE'
-    )
-
-    robust_auto_tune_distance: BoolProperty(
-        name="Auto-Tune Distance",
-        description="Automatically compute distance threshold per target mesh based on vertex spacing (2× median). When enabled, the manual slider is ignored and the threshold is recalculated for each target on transfer",
-        default=True
-    )
-
-    robust_normal_threshold: FloatProperty(
-        name="Normal Threshold",
-        description="Minimum surface alignment between source and destination vertices (0=opposite directions, 1=parallel). Higher values = stricter angle matching. 0.5 allows up to 60° difference, 0.866 allows up to 30°",
-        default=0.5,
-        min=0.0,
-        max=1.0,
-        precision=3,
-        subtype='FACTOR'
-    )
-
-    robust_use_pointcloud: BoolProperty(
-        name="Point Cloud Laplacian",
-        description="Use distance-based smoothing instead of mesh connectivity. Enable for disconnected mesh parts (buttons, patches) or if standard mode produces artifacts. Slower but more robust",
-        default=False
-    )
-
-    robust_smooth_iterations: IntProperty(
-        name="Post-Smooth Iterations",
-        description="Additional smoothing passes after harmonic inpainting (0 recommended - harmonic inpainting already produces smooth results). Higher values may blur shape key details",
-        default=0,
-        min=0,
-        max=10
-    )
-
-    robust_show_debug: BoolProperty(
-        name="Show Match Quality Debug",
-        description="Visualize match quality with vertex colors (Blue=perfect match, Green=good, Yellow=acceptable, Red=inpainted region). Auto-clears when disabled",
-        default=False,
-        update=robust_show_debug_update
-    )
-
-    robust_handle_islands: BoolProperty(
-        name="Handle Unmatched Islands",
-        description="Automatically detect disconnected mesh parts (buttons, patches) with poor match coverage and enable Point Cloud Laplacian for them. Prevents clipping artifacts on small parts",
-        default=True
-    )
-
-    def get_shape_keys(self, context):
-        """Get shape keys from source object for dropdown"""
-        items = [("NONE", "Select Shape Key", "Select a shape key")]
-        
-        try:
-            source_obj = self.shapekey_source_object
-            
-            # Verify object is still valid and has shape keys
-            if (source_obj and source_obj.type == 'MESH' and 
-                hasattr(source_obj, 'data') and source_obj.data and
-                hasattr(source_obj.data, 'shape_keys') and source_obj.data.shape_keys):
-                
-                for shape_key in source_obj.data.shape_keys.key_blocks:
-                    if shape_key.name and shape_key.name != "Basis":  # Skip basis shape key
-                        tooltip = f"Shape key: {shape_key.name}"
-                        items.append((shape_key.name, shape_key.name, tooltip))
-                            
-        except Exception:
-            # If shape key enumeration fails, return basic items to prevent UI crash
-            items.append(("ERROR", "Error loading shape keys", "Error accessing shape keys"))
-        
-        return items
-    
-    def add_target_object(self, target_obj):
-        """Add a target object to the collection if not already present"""
-        if not target_obj or target_obj.type != 'MESH':
-            return False
-        
-        # Check if already in collection
-        for item in self.shapekey_target_objects:
-            if item.target_object == target_obj:
-                return False
-        
-        # Add new target
-        new_item = self.shapekey_target_objects.add()
-        new_item.target_object = target_obj
-        return True
-    
-    def remove_target_object(self, index):
-        """Remove target object at given index"""
-        if 0 <= index < len(self.shapekey_target_objects):
-            self.shapekey_target_objects.remove(index)
-            return True
-        return False
-    
-    def clear_target_objects(self):
-        """Clear all target objects"""
-        self.shapekey_target_objects.clear()
-    
-    def get_target_objects_list(self):
-        """Get list of actual target objects (not the PropertyGroup items)"""
-        targets = []
-        for item in self.shapekey_target_objects:
-            if item.target_object:
-                targets.append(item.target_object)
-        return targets
-    
-    def update_shape_key_selections(self, context):
-        """Update the shape key selection list based on source object"""
+    def update_shape_key_selections(self, context: Context) -> None:
         self.shapekey_selected_keys.clear()
-        
-        source_obj = self.shapekey_source_object
-        if not (source_obj and source_obj.type == 'MESH' and 
-                hasattr(source_obj, 'data') and source_obj.data and
-                hasattr(source_obj.data, 'shape_keys') and source_obj.data.shape_keys):
-            return
-        
-        # Add all shape keys (except Basis) as selectable items
-        for shape_key in source_obj.data.shape_keys.key_blocks:
-            if shape_key.name and shape_key.name != "Basis":
-                new_item = self.shapekey_selected_keys.add()
-                new_item.name = shape_key.name
-                new_item.selected = False
-    
-    def get_selected_shape_keys(self):
-        """Get list of selected shape key names"""
-        selected = []
-        for item in self.shapekey_selected_keys:
-            if item.selected:
-                selected.append(item.name)
-        return selected
-    
-    def select_all_shape_keys(self, select=True):
-        """Select or deselect all shape keys"""
-        for item in self.shapekey_selected_keys:
-            item.selected = select
-    
-    def get_batch_transfer_summary(self):
-        """Get summary of what will be transferred in batch mode"""
-        targets = self.get_target_objects_list()
-        shape_keys = self.get_selected_shape_keys()
-        
-        if not targets or not shape_keys:
-            return "No targets or shape keys selected"
-        
-        total_operations = len(targets) * len(shape_keys)
-        return f"{len(shape_keys)} shape key(s) → {len(targets)} target(s) = {total_operations} operations"
-    
-    def on_temp_target_changed(self, context):
-        """Handle when something is dropped into the temp target field"""
-        if self.temp_target_object:
-            # Check if it's not the source object
-            if self.temp_target_object == self.shapekey_source_object:
-                self.temp_target_object = None
-                return
-            
-            # Add to target objects collection
-            if self.add_target_object(self.temp_target_object):
-                # Clear the temp field to show it was added
-                self.temp_target_object = None
+        for name in _source_key_names(self):
+            self.shapekey_selected_keys.add().name = name
 
+    def get_selected_shape_keys(self) -> list[str]:
+        return [item.name for item in self.shapekey_selected_keys if item.selected]
+
+    def get_target_objects_list(self) -> list[Object]:
+        return [item.target_object for item in self.shapekey_target_objects if item.target_object]
+
+    def add_target_object(self, target: Object) -> bool:
+        """Add a mesh to the target list. False when it is no mesh or already in the list."""
+        if target.type != "MESH" or target in self.get_target_objects_list():
+            return False
+        self.shapekey_target_objects.add().target_object = target
+        return True
+
+    def remove_target_object(self, index: int) -> bool:
+        if not 0 <= index < len(self.shapekey_target_objects):
+            return False
+        self.shapekey_target_objects.remove(index)
+        return True
+
+    def clear_target_objects(self) -> None:
+        self.shapekey_target_objects.clear()
+
+
+def _source_key_names(props: ShapeKeyProps) -> list[str]:
+    source = props.shapekey_source_object
+    keys = mesh_of(source).shape_keys if source and source.type == "MESH" else None
+    return [key.name for key in keys.key_blocks if key.name and key.name != "Basis"] if keys else []
+
+
+# Tools find their targets in different ways. Each function below keeps one of them.
+def selection_target(props: ShapeKeyProps, context: Context) -> Object | None:
+    """Target dropdown, else first selected mesh that is not the source."""
+    source = props.shapekey_source_object
+    selected = (obj for obj in context.selected_objects if obj.type == "MESH" and obj != source)
+    return props.shapekey_target_object or next(selected, None)
+
+
+def sync_targets(props: ShapeKeyProps, context: Context) -> set[Object]:
+    """Meshes that follow the source key values: selection target and target list."""
+    target = selection_target(props, context)
+    return {*props.get_target_objects_list(), *([target] if target else [])}
+
+
+def dropdown_and_list(props: ShapeKeyProps) -> list[Object]:
+    """Target dropdown and target list. A mesh in both counts twice."""
+    target = props.shapekey_target_object
+    return [*([target] if target else []), *props.get_target_objects_list()]
+
+
+def mask_target(props: ShapeKeyProps, context: Context) -> Object | None:
+    """Target dropdown, else active mesh. The mask tools work on the mesh in Weight Paint."""
+    active = context.active_object
+    return props.shapekey_target_object or (active if active and active.type == "MESH" else None)
+
+
+def picked_key(props: ShapeKeyProps) -> str | None:
+    """Shape key of the dropdown, None when the dropdown shows no key."""
+    key = props.shapekey_shape_key
+    return key if key and key != "NONE" else None
+
+
+@dataclass(frozen=True)
+class Editing:
+    """Shape key that Quick Edit has open. None stands for no open key."""
+
+    key: str
+    target: str
+
+
+def edit_state(props: ShapeKeyProps) -> Editing | None:
+    key, target = props.shapekey_edit_prev_key_name, props.shapekey_edit_prev_target_name
+    return Editing(key, target) if key else None
+
+
+def set_edit_state(props: ShapeKeyProps, state: Editing | None) -> None:
+    props.shapekey_edit_prev_key_name = state.key if state else ""
+    props.shapekey_edit_prev_target_name = state.target if state else ""

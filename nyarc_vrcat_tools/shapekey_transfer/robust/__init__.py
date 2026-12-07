@@ -1,92 +1,124 @@
-# Robust Shape Key Transfer Module
-# Harmonic inpainting-based transfer for smooth boundaries and islands
-#
-# Based on: "Robust Skin Weights Transfer via Weight Inpainting"
-# SIGGRAPH ASIA 2023 - Abdrashitov, Raichstat, Monsen, Hill
-#
-# Adapted for shape key transfer (3D displacement vectors instead of scalar weights)
+# Dependencies of Robust Transfer: scipy and robust_laplacian.
+# The installer puts them into the deps folder next to this file. Users have them there, so the path stays.
+# The panel reads DEPENDENCIES_AVAILABLE at draw time.
 
-import sys
-import os
 import importlib
+import os
+import subprocess
+import sys
+import warnings
+from dataclasses import dataclass
 
-# Add local deps folder to Python path for bundled dependencies
-deps_path = os.path.join(os.path.dirname(__file__), 'deps')
-if os.path.exists(deps_path):
-    # Our deps must come first, because other addons put their own scipy builds on sys.path.
-    if deps_path in sys.path:
-        sys.path.remove(deps_path)
-    sys.path.insert(0, deps_path)
+from bpy.types import Context, Operator
 
-# Check for required dependencies
-DEPENDENCIES = ["scipy", "robust_laplacian"]
-missing_deps = []
-import_errors = {}
+from ...common import OpResult
+
+DEPS_PATH = os.path.join(os.path.dirname(__file__), "deps")
+_PACKAGES = ("scipy", "robust_laplacian")
+# A scipy build for another numpy fails with ValueError, AttributeError or RuntimeError, not only ImportError.
+IMPORT_FAILURES = (ImportError, ValueError, AttributeError, RuntimeError)
 
 
-def _drop_orphan_submodules(package_name):
-    """Remove submodules that a failed import of package_name left in sys.modules."""
+def _drop_orphan_submodules(package: str) -> None:
     # When another addon fails to import its own scipy, submodules like scipy._lib stay loaded.
     # Our scipy then reuses them from the wrong folder and fails with "extension modules cannot be imported".
-    if package_name in sys.modules:
-        return
-    prefix = package_name + "."
-    for name in [n for n in sys.modules if n.startswith(prefix)]:
-        del sys.modules[name]
+    if package not in sys.modules:
+        for name in [name for name in sys.modules if name.startswith(package + ".")]:
+            del sys.modules[name]
 
-# Check robust_laplacian version BEFORE importing — v1.1.0 segfaults Blender
-_rl_dist_info = os.path.join(deps_path, 'robust_laplacian-1.1.0.dist-info')
-if os.path.exists(_rl_dist_info):
-    print("[NYARC] WARNING: robust_laplacian 1.1.0 detected (crashes Blender). "
-          "Delete the deps/ folder and reinstall via the addon button.")
-    missing_deps.append("robust_laplacian")
-else:
+
+def _load() -> dict[str, str]:
+    """Import each dependency. Return {module name: error text} for each one that fails."""
+    if os.path.exists(DEPS_PATH):
+        # Our deps must come first, because other addons put their own scipy builds on sys.path.
+        if DEPS_PATH in sys.path:
+            sys.path.remove(DEPS_PATH)
+        sys.path.insert(0, DEPS_PATH)
+    if os.path.exists(os.path.join(DEPS_PATH, "robust_laplacian-1.1.0.dist-info")):
+        return {"robust_laplacian": "version 1.1.0 crashes Blender. Reinstall Dependencies"}
     # robust_laplacian can import scipy itself, so all orphans must go before the first import.
-    for module_name in DEPENDENCIES:
-        _drop_orphan_submodules(module_name)
-    for module_name in DEPENDENCIES:
+    for package in _PACKAGES:
+        _drop_orphan_submodules(package)
+    errors: dict[str, str] = {}
+    for package in _PACKAGES:
         try:
-            importlib.import_module(module_name)
-        except Exception as e:
-            missing_deps.append(module_name)
-            cause = e.__cause__ or e.__context__
-            import_errors[module_name] = f"{e}" + (f" ({cause})" if cause else "")
-            print(f"[NYARC] Robust Transfer: cannot import {module_name}: {import_errors[module_name]}")
+            importlib.import_module(package)
+        except IMPORT_FAILURES as error:
+            cause = error.__cause__ or error.__context__
+            errors[package] = f"{error}" + (f" ({cause})" if cause else "")
+            # The panel shows only the start of the error and points the user to the system console.
+            warnings.warn(f"Robust Transfer: cannot import {package}: {errors[package]}", stacklevel=1)
+    return errors
 
-# Only import functionality if dependencies are available
-if not missing_deps:
-    from .core import transfer_shape_key_robust
-    from .correspondence import find_geometric_correspondence
-    from .inpainting import inpaint_displacements
-    from .debug import create_match_quality_debug
 
-    __all__ = [
-        'transfer_shape_key_robust',
-        'find_geometric_correspondence',
-        'inpaint_displacements',
-        'create_match_quality_debug',
-    ]
+_IMPORT_ERRORS = _load()
+DEPENDENCIES_AVAILABLE: bool = not _IMPORT_ERRORS
+# The import check runs once when the addon loads, so new dependencies need a restart.
+_installed_this_session = False
 
-    DEPENDENCIES_AVAILABLE = True
-else:
-    # Dependencies missing - will show installer UI
-    DEPENDENCIES_AVAILABLE = False
-    __all__ = []
 
-def get_missing_dependencies():
-    """Return list of missing dependency names for UI display"""
-    return missing_deps.copy()
+def get_import_errors() -> dict[str, str]:
+    return dict(_IMPORT_ERRORS)
 
-def get_import_errors():
-    """Return {module name: error text} for dependencies that failed to import"""
-    return dict(import_errors)
 
-def deps_installed_on_disk():
-    """Check if deps folder exists with expected packages (installed but not yet loaded)"""
-    if not os.path.exists(deps_path):
-        return False
-    # Check for scipy and robust_laplacian directories
-    has_scipy = os.path.isdir(os.path.join(deps_path, 'scipy'))
-    has_rl = (os.path.isdir(os.path.join(deps_path, 'robust_laplacian')) or
-              os.path.isfile(os.path.join(deps_path, 'robust_laplacian_bindings.pyd')))
-    return has_scipy and has_rl
+@dataclass(frozen=True)
+class Ready:
+    pass
+
+
+@dataclass(frozen=True)
+class Missing:
+    names: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class RestartNeeded:
+    pass
+
+
+@dataclass(frozen=True)
+class LoadFailed:
+    errors: tuple[tuple[str, str], ...]
+
+
+DepsState = Ready | Missing | RestartNeeded | LoadFailed
+
+
+def deps_state() -> DepsState:
+    if DEPENDENCIES_AVAILABLE:
+        return Ready()
+    if not all(os.path.isdir(os.path.join(DEPS_PATH, package)) for package in _PACKAGES):
+        return Missing(tuple(_IMPORT_ERRORS))
+    # Files that were on disk at load time and still failed need a fix, so a restart does not help.
+    return RestartNeeded() if _installed_this_session else LoadFailed(tuple(_IMPORT_ERRORS.items()))
+
+
+class MESH_OT_install_robust_dependencies(Operator):
+    """Install dependencies for Robust Shape Key Transfer"""
+
+    bl_idname = "mesh.install_robust_dependencies"
+    bl_label = "Install Robust Transfer Dependencies"
+    bl_options = {"REGISTER"}
+
+    def execute(self, context: Context) -> OpResult:
+        global _installed_this_session
+        os.makedirs(DEPS_PATH, exist_ok=True)
+        self.report({"INFO"}, "Installing dependencies... This may take 30-60 seconds")
+        # robust-laplacian 1.1.0 crashes Blender, so the version stays at 1.0.0.
+        packages = ("scipy", "robust-laplacian==1.0.0")
+        for package in packages:
+            self.report({"INFO"}, f"Installing {package}...")
+            # Without --upgrade, pip keeps a package that is in the folder, so a reinstall does nothing.
+            command = [sys.executable, "-m", "pip", "install", "--target", DEPS_PATH, "--upgrade"]
+            try:
+                subprocess.check_call([*command, "--no-deps", package])
+            except (subprocess.CalledProcessError, OSError) as error:
+                self.report({"ERROR"}, f"Installation failed: {error}")
+                manual = f'"{sys.executable}" -m pip install --target "{DEPS_PATH}" {" ".join(packages)}'
+                self.report({"ERROR"}, f"Try manual install: {manual}")
+                return {"CANCELLED"}
+        _installed_this_session = True
+        self.report({"INFO"}, "Dependencies installed successfully!")
+        restart = "Please disable/re-enable addon (or F3 → Reload Scripts) to use Robust Transfer"
+        self.report({"INFO"}, restart)
+        return {"FINISHED"}

@@ -30,35 +30,27 @@ shapekey_transfer/robust/deps/
 
 ### 2. sys.path Setup
 
-`robust/__init__.py` adds `deps/` to Python path:
+`robust/__init__.py` puts `deps/` first on the Python path:
 ```python
-deps_path = os.path.join(os.path.dirname(__file__), 'deps')
-if os.path.exists(deps_path) and deps_path not in sys.path:
-    sys.path.insert(0, deps_path)
+DEPS_PATH = os.path.join(os.path.dirname(__file__), "deps")
+if os.path.exists(DEPS_PATH):
+    sys.path.insert(0, DEPS_PATH)
 ```
 
-### 3. Conditional Import
+### 3. Import Check
 
-Only imports functionality if dependencies available:
+`robust/__init__.py` imports both packages once, when the addon loads:
 ```python
-if not missing_deps:
-    from .core import transfer_shape_key_robust
-    DEPENDENCIES_AVAILABLE = True
-else:
-    DEPENDENCIES_AVAILABLE = False
+_IMPORT_ERRORS = _load()
+DEPENDENCIES_AVAILABLE: bool = not _IMPORT_ERRORS
 ```
+`robust/solver.py` imports scipy and robust_laplacian only when a transfer runs.
 
 ### 4. Installer Operator
 
-`robust/installer.py` provides one-click installation:
+`MESH_OT_install_robust_dependencies` in `robust/__init__.py` provides one-click installation:
 ```python
-subprocess.check_call([
-    sys.executable,
-    "-m", "pip", "install",
-    "--target", deps_dir,
-    "--no-deps",
-    package
-])
+subprocess.check_call([sys.executable, "-m", "pip", "install", "--target", DEPS_PATH, "--upgrade", "--no-deps", package])
 ```
 
 The `--target` flag installs to local `deps/` folder.
@@ -105,12 +97,12 @@ done
 
 ### scipy (~30MB)
 - **Purpose**: Sparse matrix operations
-- **Used in**: `inpainting.py` (sparse solver, Laplacian weights)
+- **Used in**: `solver.py` (sparse solver)
 - **License**: BSD-3-Clause ✅ (compatible)
 
 ### robust-laplacian (~50KB)
 - **Purpose**: Cotangent-weighted Laplacian construction
-- **Used in**: `inpainting.py` (geometry-aware weights)
+- **Used in**: `solver.py` (geometry-aware weights)
 - **License**: MIT ✅ (compatible)
 
 **Total size**: ~30-35MB (acceptable for Blender addon)
@@ -137,6 +129,7 @@ done
 Test on clean Blender without scipy pre-installed:
 ```python
 import sys
+
 print(sys.path)  # Should show our deps/ folder
 import scipy  # Should work
 ```
@@ -145,6 +138,7 @@ import scipy  # Should work
 Ensure bundled version doesn't conflict with system scipy:
 ```python
 import scipy
+
 print(scipy.__file__)  # Should point to our deps/ folder
 ```
 
