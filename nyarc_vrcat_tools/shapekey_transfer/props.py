@@ -1,29 +1,18 @@
 # Scene properties of Shape Key Transfer, with their update callbacks.
 # NyarcToolsProperties in props.py inherits ShapeKeyProps, so every name stays at scene.nyarc_tools_props.
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Generic, Literal, Protocol, TypeVar
+from typing import TYPE_CHECKING, Literal
 
 import bpy
 from bpy.types import Context, Object, PropertyGroup
 
-from ..common import mesh_poll, nyarc_props
+from ..common import Items, mesh_poll, nyarc_props
 from .geometry import mesh_of
 from .masks import clear_match_quality, mask_name
 
-_Item = TypeVar("_Item", covariant=True)
 IslandMode = Literal["NONE", "EXCLUDE", "AVERAGE"]
-
-
-class _Items(Protocol, Generic[_Item]):
-    """Collection property as Blender gives it. Stubs leave out add, remove and clear."""
-
-    def __iter__(self) -> Iterator[_Item]: ...
-    def __len__(self) -> int: ...
-    def add(self) -> _Item: ...
-    def remove(self, index: int) -> None: ...
-    def clear(self) -> None: ...
 
 
 def redraw_view3d(context: Context) -> None:
@@ -209,8 +198,8 @@ class ShapeKeyProps:
         shapekey_target_object: Object | None
         temp_target_object: Object | None
         shapekey_shape_key: str
-        shapekey_target_objects: _Items[ShapeKeyTargetItem]
-        shapekey_selected_keys: _Items[ShapeKeySelectionItem]
+        shapekey_target_objects: Items[ShapeKeyTargetItem]
+        shapekey_selected_keys: Items[ShapeKeySelectionItem]
         shapekey_multi_mode: bool
         shapekey_skip_existing: bool
         shapekey_override_existing: bool

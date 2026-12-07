@@ -10,7 +10,7 @@ import bpy
 from bpy.types import Context, Event, Operator, PropertyGroup, Scene, UILayout
 from mathutils import Quaternion, Vector
 
-from ..common import OpResult, nyarc_props, scene_of, set_op_props
+from ..common import Items, OpResult, nyarc_props, scene_of, set_op_props
 from .preset_store import (
     Preset,
     PresetBone,
@@ -19,7 +19,7 @@ from .preset_store import (
     save_preset_to_file,
     sync_preset_list,
 )
-from .props import Items, armature_op
+from .props import armature_op
 from .unit_scale import SOURCE_WORLD_SCALE_KEY, unit_factor
 
 _Step = tuple[Vector, Quaternion, Vector]

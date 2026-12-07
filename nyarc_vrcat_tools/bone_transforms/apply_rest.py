@@ -8,7 +8,7 @@ import numpy as np
 from bpy.types import ArmatureModifier, Context, Mesh, Object, Operator
 from numpy.typing import NDArray
 
-from ..common import OpResult, armature_data, nyarc_props, scene_of
+from ..common import OpResult, armature_data, foreach_get, foreach_set, nyarc_props, scene_of
 from .pose_history import is_history_mesh, save_pose_history_snapshot
 
 
@@ -46,7 +46,7 @@ def _read_posed(context: Context, obj: Object, out: NDArray[np.float32]) -> None
     depsgraph.update()
     evaluated = obj.evaluated_get(depsgraph).data
     assert isinstance(evaluated, Mesh)
-    evaluated.vertices.foreach_get("co", out)  # pyright: ignore[reportUnknownMemberType] -- stub leaves the array type open
+    foreach_get(evaluated.vertices, "co", out)
 
 
 def _bake(context: Context, armature: Object, obj: Object) -> None:
@@ -77,9 +77,9 @@ def _bake(context: Context, armature: Object, obj: Object) -> None:
             obj.active_shape_key_index = index
             _read_posed(context, obj, co)
             if keys:
-                keys[index].data.foreach_set("co", co)  # pyright: ignore[reportUnknownMemberType] -- stub leaves the array type open
+                foreach_set(keys[index].data, "co", co)
             if index == 0:
-                mesh.vertices.foreach_set("co", co)  # pyright: ignore[reportUnknownMemberType] -- stub leaves the array type open
+                foreach_set(mesh.vertices, "co", co)
     finally:
         obj.modifiers.remove(temp)
         for modifier in shown:

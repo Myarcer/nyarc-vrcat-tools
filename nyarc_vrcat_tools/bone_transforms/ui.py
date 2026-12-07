@@ -3,6 +3,7 @@
 
 import os
 from datetime import datetime
+from typing import Any
 
 from bpy.types import Context, Object, UILayout, UIList
 
@@ -66,15 +67,17 @@ _DIFF_WARNINGS: tuple[tuple[str, tuple[tuple[str, Icon | None], ...]], ...] = (
 class PRESET_UL_list(UIList):
     """Scrollable UIList for bone transform presets"""
 
-    def draw_item(  # pyright: ignore[reportIncompatibleMethodOverride] -- Blender passes arguments by position
+    def draw_item(  # noqa: PLR0913 -- Blender fixes the parameters of draw_item
         self,
         context: Context,
         layout: UILayout,
-        _data: object,
-        item: object,
-        _icon: object,
-        _active_data: object,
-        _active_property: object,
+        data: Any | None,
+        item: Any | None,
+        icon: int | None,
+        active_data: Any,
+        active_property: str | None,
+        index: int | None = 0,
+        flt_flag: int | None = 0,
     ) -> None:
         assert isinstance(item, PresetListItem)
         if self.layout_type in {"DEFAULT", "COMPACT"}:

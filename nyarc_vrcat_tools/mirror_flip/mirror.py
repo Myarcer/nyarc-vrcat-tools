@@ -12,7 +12,7 @@ import numpy.typing as npt
 from bpy.types import ArmatureModifier, Context, EditBone, Mesh, Object
 from mathutils import Matrix, Vector
 
-from ..common import armature_data
+from ..common import armature_data, foreach_get
 from .naming import Axis, add_side_to_name, flip_side_name
 
 if TYPE_CHECKING:
@@ -284,7 +284,7 @@ _Item = TypeVar("_Item", bound=np.generic)
 
 
 def _read(items: "bpy_prop_collection[Any]", attr: str, values: npt.NDArray[_Item]) -> npt.NDArray[_Item]:
-    items.foreach_get(attr, values)  # pyright: ignore[reportUnknownMemberType] -- stub leaves array dtype open
+    foreach_get(items, attr, values)
     return values
 
 

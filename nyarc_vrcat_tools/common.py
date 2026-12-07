@@ -1,9 +1,11 @@
 # Small helpers that every tool uses: types that bpy stubs leave open, registration and object polls.
 
-from typing import TYPE_CHECKING, Literal
+from collections.abc import Iterator
+from typing import TYPE_CHECKING, Any, Generic, Literal, Protocol, TypeVar
 
 import bpy
-from bpy.types import Armature, Context, Object, OperatorProperties, PropertyGroup, Scene
+from bpy.types import Armature, Context, Object, OperatorProperties, PropertyGroup, Scene, bpy_prop_collection
+from numpy.typing import NDArray
 
 if TYPE_CHECKING:
     from bpy.stub_internal.rna_enums import IconItems
@@ -16,6 +18,29 @@ else:
     Icon = str
 
 OpResult = set[Literal["RUNNING_MODAL", "CANCELLED", "FINISHED", "PASS_THROUGH", "INTERFACE"]]
+
+_Item = TypeVar("_Item", covariant=True)
+
+
+class Items(Protocol, Generic[_Item]):
+    """Collection property as Blender gives it. Stubs leave out add, remove, clear and move."""
+
+    def __iter__(self) -> Iterator[_Item]: ...
+    def __len__(self) -> int: ...
+    def __getitem__(self, index: int) -> _Item: ...
+    def add(self) -> _Item: ...
+    def remove(self, index: int) -> None: ...
+    def clear(self) -> None: ...
+    def move(self, source: int, target: int) -> None: ...
+
+
+def foreach_get(items: "bpy_prop_collection[Any]", attr: str, out: NDArray[Any]) -> None:
+    """Fill out with attr of all items in one call."""
+    items.foreach_get(attr, out)  # pyright: ignore[reportUnknownMemberType] -- stub leaves the array type open
+
+
+def foreach_set(items: "bpy_prop_collection[Any]", attr: str, values: NDArray[Any]) -> None:
+    items.foreach_set(attr, values)  # pyright: ignore[reportUnknownMemberType] -- stub leaves the array type open
 
 
 def nyarc_props(context: Context) -> "NyarcToolsProperties":

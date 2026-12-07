@@ -6,6 +6,8 @@ import numpy as np
 from bpy.types import Mesh, Object, ShapeKey, bpy_prop_collection
 from numpy.typing import NDArray
 
+from ..common import foreach_get, foreach_set
+
 Floats = NDArray[np.float64]
 Ints = NDArray[np.int64]
 Bools = NDArray[np.bool_]
@@ -28,12 +30,12 @@ def read_array(
 ) -> NDArray[Any]:
     """Attribute attr of all items as an array with width columns."""
     values = np.empty(len(items) * width, dtype)
-    items.foreach_get(attr, values)  # pyright: ignore[reportUnknownMemberType] -- stub leaves the array type open
+    foreach_get(items, attr, values)
     return values.reshape(-1, width)
 
 
 def write_array(items: "bpy_prop_collection[Any]", attr: str, values: NDArray[Any]) -> None:
-    items.foreach_set(attr, values.ravel())  # pyright: ignore[reportUnknownMemberType] -- stub leaves the array type open
+    foreach_set(items, attr, values.ravel())
 
 
 def key_coords(key: ShapeKey) -> Floats:

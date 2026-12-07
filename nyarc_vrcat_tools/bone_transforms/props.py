@@ -1,28 +1,14 @@
 # Scene properties of the bone tools, with their update callbacks.
 # NyarcToolsProperties in props.py inherits BoneProps, so every name stays at scene.nyarc_tools_props.
 
-from collections.abc import Callable, Iterator
-from typing import TYPE_CHECKING, Generic, Protocol, TypeVar
+from collections.abc import Callable
+from typing import TYPE_CHECKING
 
 import bpy
 from bpy.types import Context, Object, PropertyGroup
 
-from ..common import armature_poll
+from ..common import Items, armature_poll
 from .pose_history import has_shape_key_pose_history
-
-_Item = TypeVar("_Item", covariant=True)
-
-
-class Items(Protocol, Generic[_Item]):
-    """Collection property as Blender gives it. Stubs leave out add, remove, clear and move."""
-
-    def __iter__(self) -> Iterator[_Item]: ...
-    def __len__(self) -> int: ...
-    def __getitem__(self, index: int) -> _Item: ...
-    def add(self) -> _Item: ...
-    def remove(self, index: int) -> None: ...
-    def clear(self) -> None: ...
-    def move(self, source: int, target: int) -> None: ...
 
 
 def armature_op(name: str) -> Callable[..., set[str]]:
