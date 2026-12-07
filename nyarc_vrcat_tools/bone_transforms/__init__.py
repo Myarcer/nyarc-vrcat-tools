@@ -3,12 +3,13 @@
 from bpy.types import Context, UILayout
 
 from ..common import register_classes, unregister_classes
-from . import armature_diff, inherit_scale, pose_history, presets
+from . import apply_rest, armature_diff, inherit_scale, pose_history, presets
 from .operators import OPERATOR_CLASSES
 from .ui.panels import draw_ui as _draw_panels
 
 _CLASSES = (
     *OPERATOR_CLASSES,
+    *apply_rest.classes,
     *inherit_scale.CLASSES,
     *pose_history.CLASSES,
     armature_diff.ARMATURE_OT_export_armature_diff,

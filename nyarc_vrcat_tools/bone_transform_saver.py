@@ -82,7 +82,7 @@ from .bone_transforms.unit_scale import SOURCE_WORLD_SCALE_KEY, armature_world_s
 
 # Import modularized operators
 try:
-    from .bone_transforms.operators.apply_rest import ARMATURE_OT_apply_as_rest_pose
+    from .bone_transforms.apply_rest import ARMATURE_OT_apply_as_rest_pose
     APPLY_REST_POSE_AVAILABLE = True
 except ImportError:
     APPLY_REST_POSE_AVAILABLE = False

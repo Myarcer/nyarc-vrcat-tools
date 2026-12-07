@@ -7,25 +7,25 @@ from mathutils import Vector, Quaternion
 import time
 
 # Import core validation utilities
-from ...core import validate_scene_props, validate_armature
+from ..core import validate_scene_props, validate_armature
 
 # Import pose history system
 try:
-    from ..pose_history import save_pose_history_snapshot
+    from .pose_history import save_pose_history_snapshot
     POSE_HISTORY_AVAILABLE = True
 except ImportError:
     POSE_HISTORY_AVAILABLE = False
     print("Warning: pose_history not available for apply rest pose")
 
 # Import modularized calculations (HARD DEPENDENCY)
-from ..diff_export.transforms_diff import (
+from .diff_export.transforms_diff import (
     apply_armature_to_mesh_with_no_shape_keys,
     apply_armature_to_mesh_with_shape_keys
 )
 
 # Import inherit scale functions  
 try:
-    from ..inherit_scale import update_inherit_scale_warning
+    from .inherit_scale import update_inherit_scale_warning
     INHERIT_SCALE_AVAILABLE = True
 except ImportError:
     INHERIT_SCALE_AVAILABLE = False
@@ -33,7 +33,7 @@ except ImportError:
 
 # Import flattening system for inheritance cascade prevention
 try:
-    from ..flatten import flatten_bone_transforms_for_save
+    from .flatten import flatten_bone_transforms_for_save
     FLATTENING_AVAILABLE = True
 except ImportError:
     FLATTENING_AVAILABLE = False

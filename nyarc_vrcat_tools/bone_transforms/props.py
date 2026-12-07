@@ -1,6 +1,7 @@
 # Scene properties of the bone tools, with their update callbacks.
 # NyarcToolsProperties in props.py inherits BoneProps, so every name stays at scene.nyarc_tools_props.
 
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 import bpy
@@ -9,6 +10,11 @@ from bpy.types import Context, Object, PropertyGroup
 from ..common import armature_poll
 from .inherit_scale import update_inherit_scale_warning
 from .pose_history import has_shape_key_pose_history
+
+
+def _armature_op(name: str) -> Callable[[str], object]:
+    # The addon adds these operators at register, so the stubs do not know them.
+    return getattr(bpy.ops.armature, name)
 
 
 class PresetListItem(PropertyGroup):
@@ -33,9 +39,9 @@ class BoneProps:
     def pose_history_enabled_callback(self, context: Context) -> None:
         # Turning history on explains it. Turning it off with stored entries says that they stay.
         if self.pose_history_enabled:
-            bpy.ops.armature.pose_history_education_popup("INVOKE_DEFAULT")
+            _armature_op("pose_history_education_popup")("INVOKE_DEFAULT")
         elif self.bone_armature_object and has_shape_key_pose_history(self.bone_armature_object):
-            bpy.ops.armature.pose_history_disable_warning("INVOKE_DEFAULT")
+            _armature_op("pose_history_disable_warning")("INVOKE_DEFAULT")
 
     if TYPE_CHECKING:
         bone_diff_show_ui: bool
@@ -62,7 +68,10 @@ class BoneProps:
         )
         bone_diff_enable_xz_scaling: bpy.props.BoolProperty(
             name="Enable X/Z Scaling Analysis (WIP)",
-            description="Enable experimental X/Z scaling analysis via mesh vertices. When disabled, only Y-axis scaling is exported for armatures (recommended)",
+            description=(
+                "Enable experimental X/Z scaling analysis via mesh vertices. "
+                "When disabled, only Y-axis scaling is exported for armatures (recommended)"
+            ),
             default=False,
         )
         bone_armature_object: bpy.props.PointerProperty(
@@ -121,7 +130,10 @@ class BoneProps:
         )
         pose_history_enabled: bpy.props.BoolProperty(
             name="Enable Pose History",
-            description="Auto-save pose state before 'Apply as Rest Pose' operations. Creates hidden metadata for revert functionality.",
+            description=(
+                "Auto-save pose state before 'Apply as Rest Pose' operations. "
+                "Creates hidden metadata for revert functionality."
+            ),
             default=False,
             update=pose_history_enabled_callback,
         )
@@ -130,6 +142,12 @@ class BoneProps:
         )
         apply_precision_correction: bpy.props.BoolProperty(
             name="Apply Precision Correction",
-            description="🚨 CRITICAL: Only for EXACT SAME base armature used for diff export! Automatically applies precision correction for amateur models with mixed inherit scale settings. DO NOT use on different armatures - bones will move to wrong absolute positions. Only works with original armature used to create the preset",
+            description=(
+                "🚨 CRITICAL: Only for EXACT SAME base armature used for diff export! "
+                "Automatically applies precision correction for amateur models "
+                "with mixed inherit scale settings. "
+                "DO NOT use on different armatures - bones will move to wrong absolute positions. "
+                "Only works with original armature used to create the preset"
+            ),
             default=True,
         )

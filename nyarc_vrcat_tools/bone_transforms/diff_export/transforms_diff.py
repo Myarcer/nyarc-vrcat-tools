@@ -3,10 +3,11 @@
 import bpy
 import json
 import os
+from bpy.types import Object
 from mathutils import Vector, Quaternion, Matrix
 import bmesh
 
-def should_skip_xz_scaling_analysis(bone_name):
+def should_skip_xz_scaling_analysis(bone_name: str) -> bool:
     """
     Determine if X/Z scaling analysis should be skipped for this bone.
     Temporary solution for coordinate space scaling issues.
@@ -29,7 +30,7 @@ def should_skip_xz_scaling_analysis(bone_name):
     bone_lower = bone_name.lower()
     return any(problem in bone_lower for problem in problematic_bones)
 
-def analyze_bone_xyz_scaling_from_mesh(original_meshes, modified_meshes, bone_name, bone_head_pos, bone_tail_pos):
+def analyze_bone_xyz_scaling_from_mesh(original_meshes: list[Object], modified_meshes: list[Object], bone_name: str, bone_head_pos: Vector, bone_tail_pos: Vector) -> tuple[float, float, bool]:
     """
     Reverse-engineer XYZ scaling by analyzing vertex displacement patterns.
     IMPROVED: Only analyzes vertices with exclusive bone influence and spatial filtering.

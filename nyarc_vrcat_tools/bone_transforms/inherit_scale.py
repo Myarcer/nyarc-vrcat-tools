@@ -47,15 +47,20 @@ class _InheritScaleOperator(Operator):
         start_mode = context.mode
         start_active = view_layer.objects.active
         start_selected = list(context.selected_objects)
-        # Selected bones are read in Edit mode, because Pose mode selection reaches edit bones only there.
-        if start_mode != "OBJECT":
-            bpy.ops.object.mode_set(mode="OBJECT")
-        bpy.ops.object.select_all(action="DESELECT")
-        armature.select_set(state=True)
-        view_layer.objects.active = armature
-        bpy.ops.object.mode_set(mode="EDIT")
         try:
+            # Selected bones are read in Edit mode, because Pose mode selection reaches edit bones only there.
+            if start_mode != "OBJECT":
+                bpy.ops.object.mode_set(mode="OBJECT")
+            bpy.ops.object.select_all(action="DESELECT")
+            armature.select_set(state=True)
+            view_layer.objects.active = armature
+            bpy.ops.object.mode_set(mode="EDIT")
             return self._set_modes(context, armature)
+        except RuntimeError as e:
+            verb = "toggle" if self.action == "TOGGLE" else "set"
+            where = " for selected bones" if self.target == "SELECTED" else ""
+            self.report({"ERROR"}, f"Failed to {verb} inherit scale{where}: {e}")
+            return {"CANCELLED"}
         finally:
             # object.select_all fails in Edit and Pose mode, so only an Object mode start gets its selection.
             if start_mode == "POSE":

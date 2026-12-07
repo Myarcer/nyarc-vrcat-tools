@@ -54,7 +54,8 @@ def preset_location_factor(
     factor = unit_factor(source, target_scale)
     message = None
     if factor != 1.0:
-        message = f"Converted preset locations x{factor:g} (source armature scale {source:g}, target {target_scale:g})"
+        scales = f"source armature scale {source:g}, target {target_scale:g}"
+        message = f"Converted preset locations x{factor:g} ({scales})"
     if not target_uniform:
         warning = f"Armature '{target_armature.name}' has non-uniform scale, locations use its mean scale"
         message = f"{message}. {warning}" if message else warning

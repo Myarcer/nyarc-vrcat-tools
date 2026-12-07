@@ -191,8 +191,7 @@ def _create_history_mesh(armature: Object) -> Object:
     return obj
 
 
-def _history_mesh_for_write(armature: Object) -> Object:
-    obj = _find_history_mesh(armature) or _create_history_mesh(armature)
+def _reset_history_mesh(obj: Object, armature: Object) -> None:
     # The mesh stays visible but tiny at the armature, so a user can find and delete it.
     obj.hide_viewport = False
     obj.hide_render = True
@@ -203,7 +202,6 @@ def _history_mesh_for_write(armature: Object) -> Object:
     obj.scale = (0.001, 0.001, 0.001)
     obj.display_type = "WIRE"
     obj.location = armature.location
-    return obj
 
 
 def _entry_key_names(entry_id: int, bone_count: int, data: str) -> list[str]:
@@ -261,7 +259,8 @@ def save_pose_history_snapshot(
         "ascii"
     )
     entry_id = len(get_pose_history(armature)["entries"]) + 1
-    obj = _history_mesh_for_write(armature)
+    obj = _find_history_mesh(armature) or _create_history_mesh(armature)
+    _reset_history_mesh(obj, armature)
     if not _key_names(obj):
         obj.shape_key_add(name="Basis")
     for key_name in _entry_key_names(entry_id, len(stored), data):
@@ -401,15 +400,20 @@ _EXPORT_NAME_PREFIX: dict[ExportMode, str] = {
 def _preset_bones(
     entries: list[HistoryEntry], target: HistoryEntry, direction: ExportMode
 ) -> dict[str, BoneTransform]:
-    # The entry holds the inverse of the one pose that its Apply as Rest Pose step applied.
-    chain = [target] if direction == "SINGLE_POSE" else _chain(entries, target)
+    # Each entry holds the inverse of the one pose that its Apply as Rest Pose step applied.
+    # Their composition moves the current rest back to the historical state.
+    match direction:
+        case "SINGLE_POSE":
+            chain, invert = [target], True
+        case "HISTORICAL_TO_CURRENT":
+            chain, invert = _chain(entries, target), True
+        case "CURRENT_TO_HISTORICAL":
+            chain, invert = _chain(entries, target), False
     kept_modes = target["inherit_scale_state"]
     out: dict[str, BoneTransform] = {}
     for bone in dict.fromkeys(name for entry in chain for name in entry["bones"]):
         location, rotation, scale = _compose(chain, bone)
-        # The composed inverse moves the current rest back to the historical state.
-        # The other two modes need the opposite direction.
-        if direction != "CURRENT_TO_HISTORICAL":
+        if invert:
             location = -location
             rotation = rotation.inverted()
             scale = Vector(tuple(1.0 / s if abs(s) > 0.0001 else 1.0 for s in scale))
@@ -517,6 +521,26 @@ def _tag_redraw(context: Context, area_type: str) -> None:
             area.tag_redraw()
 
 
+def _rename_entry(context: Context, armature: Object, entry_id: str, name: str) -> bool:
+    """Store name in the V_{id}_NAME_{name} key. False when the entry or its mesh is missing."""
+    obj = _find_history_mesh(armature)
+    view_layer = context.view_layer
+    if obj is None or view_layer is None or _find_entry(armature, entry_id)[1] is None:
+        return False
+    _reset_history_mesh(obj, armature)
+    # The helper mesh ends active and selected after a rename, as in released versions.
+    view_layer.objects.active = obj
+    try:
+        obj.select_set(state=True)
+    except RuntimeError:
+        # The mesh is not in the view layer.
+        return False
+    prefix = f"V_{entry_id}_NAME_"
+    _remove_keys(obj, (prefix,))
+    obj.shape_key_add(name=(prefix + name)[:_NAME_LIMIT])
+    return True
+
+
 class ARMATURE_OT_rename_pose_history(Operator):
     """Rename this pose history entry"""
 
@@ -542,13 +566,9 @@ class ARMATURE_OT_rename_pose_history(Operator):
         if not new_name:
             self.report({"ERROR"}, "Please enter a valid name")
             return {"CANCELLED"}
-        obj = _find_history_mesh(armature)
-        if obj is None or _find_entry(armature, self.entry_id)[1] is None:
+        if not _rename_entry(context, armature, self.entry_id, new_name):
             self.report({"ERROR"}, "Failed to rename entry")
             return {"CANCELLED"}
-        prefix = f"V_{self.entry_id}_NAME_"
-        _remove_keys(obj, (prefix,))
-        obj.shape_key_add(name=(prefix + new_name)[:_NAME_LIMIT])
         self.report({"INFO"}, f"Renamed entry to '{new_name}'")
         _tag_redraw(context, "PROPERTIES")
         return {"FINISHED"}
