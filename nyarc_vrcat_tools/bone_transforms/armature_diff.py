@@ -5,11 +5,10 @@ from dataclasses import dataclass
 from typing import Literal
 
 import bpy
-from bpy.types import ArmatureModifier, Context, EditBone, Object, Operator, ViewLayer
-from mathutils import Matrix, Vector
+from bpy.types import Context, EditBone, Object, Operator, ViewLayer
+from mathutils import Matrix
 
 from ..common import OpResult, armature_data, nyarc_props, scene_of
-from .diff_export.transforms_diff import analyze_bone_xyz_scaling_from_mesh, should_skip_xz_scaling_analysis
 from .flatten import BoneTransform, InheritScale
 from .preset_store import save_preset_to_file, sync_preset_list
 from .unit_scale import SOURCE_WORLD_SCALE_KEY, armature_world_scale
@@ -24,13 +23,9 @@ _NOISE = 1e-6
 class _RestBone:
     # Rest matrix relative to the parent, as the bone inherits it.
     relative: Matrix
-    absolute: Matrix
     parent: str | None
     inherit_scale: InheritScale
     length: float
-
-    def tail(self) -> Vector:
-        return (self.absolute @ Vector((0.0, self.length, 0.0, 1.0))).xyz
 
 
 @dataclass(frozen=True)
@@ -49,21 +44,6 @@ _Change = _LengthOnly | _Moved
 _Rig = dict[str, _RestBone]
 
 
-@dataclass(frozen=True)
-class _XZ:
-    # X/Z scale from mesh vertices (WIP checkbox). When on, the matrix X/Z stays where meshes give nothing.
-    enabled: bool
-    # Skinned meshes of the original and the modified rig, when the analysis is on and both rigs have some.
-    meshes: tuple[list[Object], list[Object]] | None
-
-    def mesh_scale(self, name: str, bone: _RestBone) -> tuple[float, float] | None:
-        if self.meshes is None:
-            return None
-        head = bone.absolute.translation
-        x, z, ok = analyze_bone_xyz_scaling_from_mesh(self.meshes[0], self.meshes[1], name, head, bone.tail())
-        return (x, z) if ok else None
-
-
 def _rest_bone(bone: EditBone) -> _RestBone:
     absolute = bone.matrix.copy()
     relative = absolute
@@ -75,7 +55,7 @@ def _rest_bone(bone: EditBone) -> _RestBone:
             parent = Matrix.LocRotScale(location, rotation, (1.0, 1.0, 1.0))
         relative = parent.inverted() @ absolute
     parent_name = bone.parent.name if bone.parent else None
-    return _RestBone(relative, absolute, parent_name, bone.inherit_scale, bone.length)
+    return _RestBone(relative, parent_name, bone.inherit_scale, bone.length)
 
 
 def _read_rest(view_layer: ViewLayer, rig: Object) -> _Rig:
@@ -139,40 +119,34 @@ def _change(base: _RestBone, target: _RestBone) -> _Change | None:
     )
 
 
-def _moved_scale(name: str, change: _Moved, base: _RestBone, target: _RestBone, xz: _XZ) -> list[float]:
-    x, y, z = change.scale
-    mesh_xz = xz.mesh_scale(name, target)
-    if mesh_xz is not None:
-        x, z = mesh_xz
-    elif not xz.enabled or (xz.meshes is not None and should_skip_xz_scaling_analysis(name)):
-        x, z = 1.0, 1.0
+def _moved_scale(change: _Moved, base: _RestBone, target: _RestBone) -> list[float]:
+    # Only the Y scale follows the bone length. X and Z stay 1.
+    y = change.scale[1]
     if base.length > 0 and abs(target.length / base.length - 1.0) > 0.005:
         ratio = target.length / base.length
-        # A uniform scale that matches the length change stays. Else Y takes the length ratio.
-        uniform = abs(x - y) < 0.1 and abs(y - z) < 0.1 and abs(x - z) < 0.1 and abs(y - ratio) < 0.1
-        if not uniform:
+        # Y keeps the matrix scale when it is near 1 and near the length ratio. Else Y takes the ratio.
+        if not (abs(y - 1.0) < 0.1 and abs(y - ratio) < 0.1):
             y = ratio
-    return [x, y, z]
+    return [1.0, y, 1.0]
 
 
 def _entry(
-    name: str, base: _RestBone, target: _Rig, out: dict[str, BoneTransform], xz: _XZ
+    name: str, base: _RestBone, target: _Rig, out: dict[str, BoneTransform]
 ) -> BoneTransform | None:
     bone = target[name]
     match _change(base, bone):
         case None:
             return None
         case _LengthOnly(ratio=ratio):
-            x, z = xz.mesh_scale(name, bone) or (1.0, 1.0)
             # A pure length change keeps the inherit_scale of the original rig.
             return {
                 "location": [0.0, 0.0, 0.0],
                 "rotation_quaternion": [1.0, 0.0, 0.0, 0.0],
-                "scale": [x, ratio, z],
+                "scale": [1.0, ratio, 1.0],
                 "inherit_scale": base.inherit_scale,
             }
         case _Moved() as change:
-            scale = _moved_scale(name, change, base, bone, xz)
+            scale = _moved_scale(change, base, bone)
             location = change.location
             # A FULL bone under a NONE parent got the parent scale in Edit mode.
             # The pose does not pass that scale on, so the entry divides it out.
@@ -210,26 +184,17 @@ def _inherited_location(name: str, entry: BoneTransform, out: dict[str, BoneTran
     return False
 
 
-def diff_bones(base: _Rig, target: _Rig, xz: _XZ) -> dict[str, BoneTransform]:
+def diff_bones(base: _Rig, target: _Rig) -> dict[str, BoneTransform]:
     """Pose transforms that move base rest bones to target rest bones, in target bone order."""
     out: dict[str, BoneTransform] = {}
     for name in target:
-        entry = _entry(name, base[name], target, out, xz) if name in base else None
+        entry = _entry(name, base[name], target, out) if name in base else None
         if entry is not None:
             out[name] = entry
     for name, entry in out.items():
         if _inherited_location(name, entry, out, base):
             entry["location"] = [0.0, 0.0, 0.0]
     return out
-
-
-def _skinned_meshes(rig: Object) -> list[Object]:
-    return [
-        obj
-        for obj in bpy.data.objects
-        if obj.type == "MESH"
-        and any(isinstance(m, ArmatureModifier) and m.object == rig for m in obj.modifiers)
-    ]
 
 
 class _Refused(Exception):
@@ -254,9 +219,7 @@ def _diff(
     if not base or not target:
         which, rig = ("original", original) if not base else ("modified", modified)
         raise _Refused("ERROR", f"Could not read transforms from {which} armature '{rig.name}'")
-    meshes = (_skinned_meshes(original), _skinned_meshes(modified))
-    enabled = nyarc_props(context).bone_diff_enable_xz_scaling
-    bones = diff_bones(base, target, _XZ(enabled, meshes if enabled and all(meshes) else None))
+    bones = diff_bones(base, target)
     if not bones:
         raise _Refused("WARNING", "No transform differences found between the two armatures")
     return bones

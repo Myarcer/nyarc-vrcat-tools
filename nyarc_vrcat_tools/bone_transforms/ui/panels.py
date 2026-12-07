@@ -100,24 +100,6 @@ def draw_diff_export_ui(layout, context, props):
             
             diff_box.separator()
             
-            # XZ Scaling option
-            xz_scaling_row = diff_box.row()
-            xz_scaling_row.prop(props, "bone_diff_enable_xz_scaling", text="Enable X/Z Scaling Analysis (WIP)")
-            
-            # Warning about XZ scaling
-            if props.bone_diff_enable_xz_scaling:
-                xz_warning_sub = diff_box.box()
-                xz_warning_sub.alert = True
-                xz_warning_sub.scale_y = 0.8
-                xz_warning_sub.label(text="⚠️ Experimental feature - may have coordinate space issues", icon='ERROR')
-                xz_warning_sub.label(text="Recommended: Keep disabled for Y-only scaling (more reliable)")
-            else:
-                info_sub = diff_box.row()
-                info_sub.scale_y = 0.8
-                info_sub.label(text="ℹ️ Y-only scaling mode (recommended)", icon='INFO')
-            
-            diff_box.separator()
-            
             # Export button
             export_row = diff_box.row()
             export_row.scale_y = 1.3

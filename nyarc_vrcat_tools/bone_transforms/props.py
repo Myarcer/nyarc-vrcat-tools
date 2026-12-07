@@ -45,7 +45,6 @@ class BoneProps:
 
     if TYPE_CHECKING:
         bone_diff_show_ui: bool
-        bone_diff_enable_xz_scaling: bool
         bone_armature_object: Object | None
         bone_preset_name: str
         bone_editing_active: bool
@@ -64,14 +63,6 @@ class BoneProps:
         bone_diff_show_ui: bpy.props.BoolProperty(
             name="Show Armature Diff Export",
             description="Show/hide Armature Diff Export panel",
-            default=False,
-        )
-        bone_diff_enable_xz_scaling: bpy.props.BoolProperty(
-            name="Enable X/Z Scaling Analysis (WIP)",
-            description=(
-                "Enable experimental X/Z scaling analysis via mesh vertices. "
-                "When disabled, only Y-axis scaling is exported for armatures (recommended)"
-            ),
             default=False,
         )
         bone_armature_object: bpy.props.PointerProperty(
