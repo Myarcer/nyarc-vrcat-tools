@@ -43,7 +43,7 @@ except ImportError:
 
 # Import VRChat compatibility module
 try:
-    from .bone_transforms.compatibility import check_bone_compatibility, get_compatibility_warning_message
+    from .bone_transforms.bone_names import check_bone_compatibility, get_compatibility_warning_message
     VRCHAT_COMPAT_AVAILABLE = True
 except ImportError:
     VRCHAT_COMPAT_AVAILABLE = False

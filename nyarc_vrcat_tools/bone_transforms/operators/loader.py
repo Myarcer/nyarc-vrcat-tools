@@ -12,7 +12,7 @@ def is_diff_preset(preset_data):
 
 # Import bone mapper with fallback handling
 try:
-    from ..io.bone_mapper import map_bone_transforms
+    from ..bone_names import map_bone_transforms
     BONE_MAPPER_AVAILABLE = True
 except ImportError:
     BONE_MAPPER_AVAILABLE = False
