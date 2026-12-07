@@ -6,6 +6,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## Unreleased
+
+### Bone Tools
+* fix(apply-rest): Apply as Rest Pose has one exact path. "Continue Anyway" and "Apply as Rest (Flattened)" now do the same as Apply as Rest Pose, so the inherit scale popup is gone. Each skinned mesh and each shape key keeps its shape for every inherit scale mode.
+* fix(apply-rest): meshes in collections that are off in viewports keep their shape. Before, they moved.
+* fix(apply-rest): when Apply as Rest Pose cannot finish, the scene stays as it was. Before, some meshes could stay changed. A mesh that shares its mesh data with other objects now stops the apply with a message: make it single user first.
+* change(presets): "Apply Precision Correction" is now "Apply as Rest Pose after Load". It keeps its job for diff presets: load the pose, then Apply as Rest Pose. The correction step is removed, because it moved finger bones to wrong places (up to 1.69 m on a test rig; now 0.026).
+* change(diff-export): Armature Diff Export no longer writes `precision_data` and no longer has the "X/Z Scaling Analysis (WIP)" option. Old presets with `precision_data` still load.
+* fix(pose-history): after the history reaches its 100-entry limit, new entries keep unique numbers, and the "Original Pose" entry stays. Before, two entries could get the same number and both disappeared.
+* change(pose-history): reading the history no longer changes the hidden history mesh, so a panel redraw changes nothing in the file.
+
+### Shape Key Transfer
+* fix(shapekey-transfer): a transfer started in Edit Mode, Sculpt Mode or Pose Mode returns to that mode. Before, it ended in Object Mode with the warning "enum EDIT_MESH not found".
+* fix(shapekey-transfer): when the Robust Transfer solve fails, the transfer stops with an error. Before, it made a shape key without movement and reported success.
+* fix(shapekey-transfer): a Robust batch without scipy leaves no temporary modifiers on the meshes.
+* fix(shapekey-transfer): only one timer at a time switches weight paint mode on or off. Before, each panel redraw could start one more timer.
+
+### Clean Export
+* fix(clean-export): when an export fails, the selection, the active object and all names come back.
+* fix(clean-export): meshes outside the view layer are left out of the FBX, and a warning names them. Before, the export left them out without a message. An armature outside the view layer stops the export with an error.
+
+### All Tools
+* change(ui): the main panel footer "Add new tools by creating modules/" is removed.
+* change: the addon writes no debug text to the system console.
+* Internal: the code went from 22,411 to 9,047 lines and from 91 to 32 files, with strict type checks. Tested on Blender 4.2.1 and 5.3.0.
+
 ## v0.3.2 (2026-12-04)
 
 ### Clean Export

@@ -187,8 +187,8 @@ import scipy  # should work now
 
 ## Other Blender 5.1 API Changes (Already Fixed)
 
-- `vertex_colors` API → `color_attributes` (4.3+) — dual-compat helpers in `debug.py`
-- `SEQUENCE_COLOR_*` icons → `STRIP_COLOR_*` (4.4+) — version check in `list_ui.py` and `main_panel.py`
+- `vertex_colors` API → `color_attributes`: the addon uses `color_attributes` only (it exists on 4.2) in `shapekey_transfer/masks.py`
+- `SEQUENCE_COLOR_*` icons → `STRIP_COLOR_*` (4.4+) — version check in `shapekey_transfer/ui.py`
 - `bl_info` dict still works (manifest not yet mandatory)
 - `bgl` module removed (not used by us)
 - `super().__init__()` required in 4.4 for bpy subclasses (doesn't affect us)

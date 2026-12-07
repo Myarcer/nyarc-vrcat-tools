@@ -60,44 +60,24 @@ refactor(presets): improve preset loading performance
 ### Project Structure
 ```
 nyarc_vrcat_tools/
-├── __init__.py                 # Main addon registration & main panel
-├── modules.py                  # Module coordinator and registry
-├── bone_transform_saver.py     # Legacy bone transform entry point
-├── core/                       # Shared utilities and registry
-│   ├── registry.py            # Module registration system
-│   └── data_structures.py     # Shared data structures
-├── bone_transforms/            # Modular bone transform system
-│   ├── operators/             # Bone transformation operations
-│   ├── presets/               # Advanced preset management
-│   ├── precision/             # Precision correction engine
-│   ├── pose_history/          # Pose history and rollback
-│   ├── compatibility/         # VRChat compatibility checking
-│   ├── diff_export/           # Armature difference export
-│   ├── ui/                    # User interface panels
-│   ├── utils/                 # Utility functions
-│   └── io/                    # Import/export functionality
-├── shapekey_transfer/         # Shape key transfer system
-│   ├── operators/             # Transfer operations
-│   ├── robust/                # Robust harmonic transfer
-│   ├── sync/                  # Live synchronization
-│   ├── ui/                    # User interface components
-│   └── utils/                 # Helper utilities
-├── clean_export/              # Clean FBX export module
-│   ├── operators/             # Export operations
-│   ├── ui/                    # UI panels
-│   └── utils/                 # Export helpers
-├── mirror_flip/               # Mirror flip utilities
-│   ├── operators/             # Flip operations
-│   ├── ui/                    # UI panels
-│   └── utils/                 # Detection and validation
-└── details_companion_tools.py # Details & Companion Tools panel
+├── __init__.py                 # bl_info, main panel, register() and unregister()
+├── props.py                    # NyarcToolsProperties at scene.nyarc_tools_props
+├── common.py                   # Typed helpers that every tool uses
+├── clean_export.py             # Export Clean FBX and Export Scene
+├── details_companion_tools.py  # Details & Companion Tools section
+├── bone_transforms/            # Pose Mode Bone Editor: pose mode, presets, merge, bone names,
+│                               # Apply as Rest, inherit scale, diff export, pose history
+├── mirror_flip/                # Mirror Flip: operators, mirroring, side names
+└── shapekey_transfer/          # Shape Key Transfer: Surface Deform, Robust Transfer, masks, sync
+    └── robust/                 # Robust Transfer dependency state and solver (deps/ holds scipy)
 ```
 
 ### Key Principles
-- **Modular Design**: Each feature is self-contained
-- **Graceful Fallbacks**: Missing modules don't break the addon
-- **Dynamic Registration**: Components are loaded automatically
-- **Clean Separation**: UI, logic, and data are clearly separated
+- **Static registration**: the root `__init__.py` imports each tool and calls its `register()`, `unregister()` and `draw_ui(layout, context)`. An import error shows at once.
+- **One property group**: each tool declares its scene properties in a mixin class, and `NyarcToolsProperties` inherits all of them, so every property stays at `scene.nyarc_tools_props`.
+- **Strict types**: declare each Blender property twice, plain type under `if TYPE_CHECKING:` and `bpy.props.X(...)` under `else:`. Use a union or `Literal` with `match` for state that has variants.
+- **Visible errors**: no `print`, no `except Exception`. Catch the exception of one named call and tell the user with `self.report`.
+- **Compatibility**: keep operator `bl_idname`s, scene property names and enum item order. Old presets and old `.blend` files must still load.
 
 ## Testing
 
