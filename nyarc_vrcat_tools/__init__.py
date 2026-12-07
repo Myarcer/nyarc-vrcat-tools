@@ -2,7 +2,7 @@ bl_info = {
     "name": "Nyarc VRCat Tools",
     "blender": (4, 0, 0),
     "category": "3D View",
-    "version": (0, 3, 2),
+    "version": (0, 4, 0),
     "author": "Nyarc",
     "description": (
         "Small quality-of-life addons for heavy VRCat avatar editing"

@@ -127,5 +127,5 @@ class BoneProps:
         apply_precision_correction: bpy.props.BoolProperty(
             name="Apply as Rest Pose after Load",
             description="After a diff preset loads, apply the loaded pose as the new rest pose",
-            default=True,
+            default=False,
         )
