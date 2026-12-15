@@ -132,7 +132,7 @@ class MESH_OT_transfer_shape_key(_KeyFlags, Operator):
         if error := _view_layer_error(context, (source, target)):
             return _cancel(self, error)
         policy = key_policy(skip=self.skip_existing, override=self.override_existing)
-        with bind_session(self, context, source, [target]) as working:
+        with bind_session(self, context, source) as working:
             result = transfer_surface_deform(
                 self, working, target, key, surface_deform_settings(props, policy)
             )
@@ -166,7 +166,7 @@ class MESH_OT_batch_transfer_shape_keys(_KeyFlags, Operator):
         if isinstance(targets, str) or source is None:
             return _cancel(self, targets if isinstance(targets, str) else "")
         outcomes: Counter[Outcome] = Counter()
-        with bind_session(self, context, source, targets) as working:
+        with bind_session(self, context, source) as working:
             for key in props.get_selected_shape_keys():
                 for target in targets:
                     outcome = self._transfer(props, working, target, key)

@@ -154,28 +154,26 @@ def _preprocessed_copy(context: Context, view_layer: ViewLayer, source: Object) 
 
 
 @contextmanager
-def bind_session(op: Operator, context: Context, source: Object, targets: list[Object]) -> Generator[Object]:
-    """Object Mode, a preprocessed source copy and meshes ready to bind while the block runs.
+def bind_session(op: Operator, context: Context, source: Object) -> Generator[Object]:
+    """Object Mode, a preprocessed source copy and a source ready to bind while the block runs.
 
-    Yield the source to transfer from. Remove the copy and temporary modifiers after.
+    Only the source is prepared. Surface Deform checks only its bind target, so a target keeps
+    its own vertices and topology. Yield the source to transfer from. Remove the copy and
+    temporary modifiers after.
     """
     with object_mode(context) as view_layer:
         copy = _preprocessed_copy(context, view_layer, source)
         working = copy or source
-        added: list[tuple[Object, str]] = []
+        modifier: str | None = None
         try:
-            for role, obj in [("source", working), *(("target", target) for target in targets)]:
-                changed, modifier = prepare_for_bind(obj)
-                if changed:
-                    op.report({"INFO"}, f"Preparing {role} mesh '{obj.name}' for compatibility...")
-                    op.report({"INFO"}, f"{role.capitalize()} mesh '{obj.name}' prepared successfully")
-                if modifier:
-                    added.append((obj, modifier))
+            changed, modifier = prepare_for_bind(working)
+            if changed:
+                op.report({"INFO"}, f"Preparing source mesh '{working.name}' for compatibility...")
+                op.report({"INFO"}, f"Source mesh '{working.name}' prepared successfully")
             yield working
         finally:
-            for obj, name in added:
-                if name in obj.modifiers:
-                    obj.modifiers.remove(obj.modifiers[name])
+            if modifier and modifier in working.modifiers:
+                working.modifiers.remove(working.modifiers[modifier])
             if copy:
                 # object.delete leaves the copied mesh in the file and changes the selection.
                 mesh = mesh_of(copy)
