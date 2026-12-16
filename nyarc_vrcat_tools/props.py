@@ -10,9 +10,10 @@ from bpy.types import PropertyGroup
 from .bone_transforms.props import BoneProps, PresetListItem
 from .details_companion_tools import DetailsProps
 from .shapekey_transfer.props import ShapeKeyProps, ShapeKeySelectionItem, ShapeKeyTargetItem
+from .skirt_bones import SkirtProps
 
 
-class NyarcToolsProperties(ShapeKeyProps, BoneProps, DetailsProps, PropertyGroup):
+class NyarcToolsProperties(ShapeKeyProps, BoneProps, DetailsProps, SkirtProps, PropertyGroup):
     """Main properties container for all Nyarc Tools"""
 
     # Open or closed state of each tool section in the main panel.
@@ -21,6 +22,7 @@ class NyarcToolsProperties(ShapeKeyProps, BoneProps, DetailsProps, PropertyGroup
         bone_show_ui: bool
         mirror_flip_show_ui: bool
         clean_export_show_ui: bool
+        skirt_show_ui: bool
     else:
         shapekey_show_ui: bpy.props.BoolProperty(
             name="Show Shape Key Transfer",
@@ -41,6 +43,11 @@ class NyarcToolsProperties(ShapeKeyProps, BoneProps, DetailsProps, PropertyGroup
             name="Show Clean Export",
             description="Show/hide Clean Export section",
             default=True,
+        )
+        skirt_show_ui: bpy.props.BoolProperty(
+            name="Show Skirt Bones",
+            description="Show/hide Skirt Bones section",
+            default=False,
         )
 
 

@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## Unreleased
+
+### Skirt Bones (new)
+* feat(skirt-bones): new section "Skirt Bones". Select a skirt mesh and click "Add Skirt Bones". The tool finds the pleat folds, adds one bone chain between two folds under a new bone `SkirtRoot`, and weights the skirt to the chains. A skirt without pleats gets chains spread evenly. For a VRChat PhysBone on `SkirtRoot`.
+* The waistband keeps the body weights. Buttons and bows move with the cloth. Each vertex gets 4 bones at most. Options for the body shape key and for the skirt part of a dress.
+* A second run replaces only the bones of the first run. The outfit's own bones stay.
+* Tested on Blender 4.2.1 and 5.3.1 with own test skirts (knife pleats, box pleats, no pleats, dress). Not tested in VRChat.
+
 ## v0.4.0 (2026-12-07)
 
 ### Bone Tools

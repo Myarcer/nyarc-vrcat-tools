@@ -44,6 +44,22 @@ One-click mirror system for accessories and bones:
 - **Side Names**: Reads `.L`, `_L`, `L_`, `Left`, `Hair_side_L1`, `Breast_L.001`, `EarL`, `J_Bip_L_UpperArm` and more. Names without side get `.L` or `.R` from their place.
 - **Uneven Rigs**: When both sides have unrelated names, bone at mirror place is used.
 
+### Skirt Bones
+
+Bone chains for VRChat PhysBones on a skirt, with weights:
+
+- **Pleat Folds**: Finds the pleat folds of the skirt and puts one chain in the middle between two folds (knife pleats, box pleats). For soft or shallow pleats, set **Fold Depth** lower (for example 0.005). A wide flat panel gets more chains.
+- **No Pleats**: A skirt without pleats gets chains spread evenly (**Chain Count**).
+- **Bones on the Cloth**: Joints sit on the outer cloth. The Z axis of each bone points out of the skirt. Each chain has an end bone at the hem.
+- **Weights**: The waistband keeps the body weights and blends into the chains. At most 4 bones per vertex. Buttons and bows move with the cloth. Groups that are not bones (masks) stay as they are.
+- **Shape Keys and Dresses**: **Shape Key** places the bones on the body shape key that the avatar shows in Unity. **Only Selected Faces** uses only the skirt part of a dress. The upper body keeps its weights.
+- **Safe Rerun**: A second run replaces only the bones of the first run. The outfit's own bones stay. If the armature has a `SkirtRoot` bone that the tool did not make, the tool stops: rename that bone first.
+- **FBX**: An export with "Only Deform Bones" keeps `SkirtRoot`, the chains and the end bones.
+
+Use: select the skirt mesh in Object Mode (it needs an Armature modifier), open **Skirt Bones**, click **Add Skirt Bones**. The line below the button shows the folds and chains. In Unity, add one VRC PhysBone on `SkirtRoot` with Multi Child Type **Ignore**, and a capsule collider on each upper leg. Start values: Pull 0.2, Spring 0.2, Stiffness 0.1, Gravity 0.1, Radius 0.02 to 0.03, Limit Angle 60. These are a start, not a tested preset.
+
+Limits: the skirt must hang along the Z axis, with the avatar front at -Y (normal after an FBX import). A skirt that is open at the side (wrap skirt) can get too few chains: turn off **Find Pleat Folds**.
+
 ### Clean FBX Export
 
 FBX export with settings compatible with CATS and Avatar Toolkit:
