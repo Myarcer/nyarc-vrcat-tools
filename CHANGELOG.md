@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * The Clipping Guard checks one shape key at value 1.0. It does not check combinations of keys, and "Apply Smoothing" after it can bring clipping back. Use a source that has only the part under the target, for example only the tongue. With teeth and lips in the source, a wet layer can follow the wrong part.
 * The Clipping Guard takes about 5 seconds per shape key for a body with 70,000 vertices and clothing with 20,000.
 * fix(shapekey-transfer): Robust Transfer reads small triangles correctly. Before, a triangle with edges of about 1 mm or less, as in teeth, gave the movement of one corner only.
+* fix(shapekey-transfer): Override keeps the place of the old key in the list, its slider range, mute, drivers and the key it is relative to. Before, a new key at the end of the list replaced it, and a key relative to another key got a wrong shape.
+* fix(shapekey-transfer): Override no longer replaces the base key (the first key of the list). It stops with a message. Before, this changed the mesh itself.
 * fix(shapekey-transfer): a single Robust Transfer with Override removes the vertex group of the replaced key, as batch does. Before, the old group made the new movement smaller.
 
 ## v0.4.0 (2026-12-07)

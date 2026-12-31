@@ -50,7 +50,9 @@ DEPENDENCIES_AVAILABLE: bool = not _IMPORT_ERRORS
 
 `MESH_OT_install_robust_dependencies` in `robust/__init__.py` provides one-click installation:
 ```python
-subprocess.check_call([sys.executable, "-m", "pip", "install", "--target", DEPS_PATH, "--upgrade", "--no-deps", package])
+subprocess.check_call(
+    [sys.executable, "-m", "pip", "install", "--target", DEPS_PATH, "--upgrade", "--no-deps", package]
+)
 ```
 
 The `--target` flag installs to local `deps/` folder.

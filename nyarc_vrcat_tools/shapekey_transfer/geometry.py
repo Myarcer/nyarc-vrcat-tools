@@ -46,6 +46,31 @@ def set_key_coords(key: ShapeKey, coords: Floats) -> None:
     write_array(key.data, "co", coords.astype(np.float32))
 
 
+def is_base_key(obj: Object, key_name: str) -> bool:
+    """True for the first key of the list. It is the mesh itself, so a transfer must not write to it."""
+    keys = mesh_of(obj).shape_keys
+    return keys is not None and keys.reference_key.name == key_name
+
+
+def base_key_error(obj: Object, key_name: str) -> str:
+    return (
+        f"'{key_name}' is the base key of '{obj.name}', so it cannot be replaced. "
+        "Move the real base key to the top of the list"
+    )
+
+
+def set_key_movement(obj: Object, key: ShapeKey, movement: Floats) -> None:
+    """Give a key this movement in local space, against the key that it is relative to."""
+    keys = mesh_of(obj).shape_keys
+    assert keys is not None
+    if key.relative_key == key:
+        # Such a key never moves the mesh.
+        key.relative_key = keys.reference_key
+    # The vertex group of a replaced key would scale the new movement down.
+    key.vertex_group = ""
+    set_key_coords(key, key_coords(key.relative_key) + movement)
+
+
 def vertex_coords(mesh: Mesh) -> Floats:
     return read_array(mesh.vertices, "co", 3, np.float32).astype(np.float64)
 

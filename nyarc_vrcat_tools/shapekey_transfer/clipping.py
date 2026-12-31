@@ -59,9 +59,10 @@ class _Watch:
     # Points on the source under the target. They find a ridge that passes between the target's points.
     source: _Points
     source_keep: Floats
-    # A point reacts only to surface that is within this distance of it at rest. Without the limit, lips and
-    # teeth push a wet layer off the tongue when the tongue moves past them.
-    reach: float
+    # A point reacts only to surface that is within its reach at rest. Without the limit, lips and teeth push
+    # a wet layer off the tongue when the tongue moves past them.
+    target_reach: Floats
+    source_reach: Floats
     source_rest: Floats
     target_rest: Floats
 
@@ -117,7 +118,7 @@ def _heights(points: Floats, solid: _Solid) -> tuple[Floats, Floats, _Points]:
 
 
 def _cast(
-    points: Floats, normals: Floats, solid: _Solid, reach: float, source: _Solid
+    points: Floats, normals: Floats, solid: _Solid, reach: Floats, source: _Solid
 ) -> tuple[Floats, _Points]:
     """Height of the target over each source point, NaN for no hit, and the place hit on the target.
 
@@ -126,11 +127,12 @@ def _cast(
     heights = np.full(len(points), np.nan)
     faces, places = np.zeros(len(points), dtype=np.int64), np.zeros((len(points), 3))
     for i, (co, normal) in enumerate(zip(points.tolist(), normals.tolist(), strict=True)):
+        limit = float(reach[i])
         for side in (1.0, -1.0):
-            place, _normal, face, distance = solid.tree.ray_cast(Vector(co), Vector(normal) * side, reach)
+            place, _normal, face, distance = solid.tree.ray_cast(Vector(co), Vector(normal) * side, limit)
             # A line into an arm can leave it again and meet the far side of a sleeve. That side does not
             # cover this point. The line starts below the surface, so it does not meet the face of the point.
-            start = Vector(co) - Vector(normal) * 1e-4 * reach
+            start = Vector(co) - Vector(normal) * 1e-4 * limit
             inward = -Vector(normal)
             if side < 0 and place is not None and source.tree.ray_cast(start, inward, distance)[0]:
                 continue
@@ -156,14 +158,21 @@ def _watch(source: Surface, target: Surface, gap: float) -> _Watch | None:
     points = below.on(source.verts)
     low, high = target.verts.min(0) - reach, target.verts.max(0) + reach
     below = below.pick(((points >= low) & (points <= high)).all(1))
-    covered, _ = _cast(below.on(source.verts), unit(below.on(source.normals)), _solid(target), reach, solid)
+    covered, _ = _cast(
+        below.on(source.verts),
+        unit(below.on(source.normals)),
+        _solid(target),
+        np.full(len(below.verts), reach),
+        solid,
+    )
     under = np.nan_to_num(covered) > 0
     return _Watch(
         target=samples.pick(over),
         target_keep=np.minimum(heights[over], gap),
         source=below.pick(under),
         source_keep=np.minimum(covered[under], gap),
-        reach=reach,
+        target_reach=2.0 * heights[over] + edge,
+        source_reach=2.0 * covered[under] + edge,
         source_rest=source.verts,
         target_rest=target.verts,
     )
@@ -172,18 +181,22 @@ def _watch(source: Surface, target: Surface, gap: float) -> _Watch | None:
 def _find(watch: _Watch, source: _Solid, target: Surface, slack: float) -> _Pushes:
     """Points of the moved target that are too low over the moved source."""
 
-    def near(on_target: _Points, on_source: _Points) -> Bools:
+    def near(on_target: _Points, on_source: _Points, reach: Floats) -> Bools:
         apart = on_target.on(watch.target_rest) - on_source.on(watch.source_rest)
-        return np.linalg.norm(apart, axis=1) < watch.reach
+        return np.linalg.norm(apart, axis=1) < reach
 
     heights, normals, places = _heights(watch.target.on(target.verts), source)
-    low = (heights < watch.target_keep - slack) & near(watch.target, places)
+    low = (heights < watch.target_keep - slack) & near(watch.target, places, watch.target_reach)
     first = watch.target.pick(low)
     first_moves = normals[low] * (watch.target_keep - heights)[low, None]
     surface = source.surface
     normals = unit(watch.source.on(surface.normals))
-    heights, places = _cast(watch.source.on(surface.verts), normals, _solid(target), watch.reach, source)
-    low = (np.nan_to_num(heights, nan=np.inf) < watch.source_keep - slack) & near(places, watch.source)
+    heights, places = _cast(
+        watch.source.on(surface.verts), normals, _solid(target), watch.source_reach, source
+    )
+    low = (np.nan_to_num(heights, nan=np.inf) < watch.source_keep - slack) & near(
+        places, watch.source, watch.source_reach
+    )
     second = places.pick(low)
     second_moves = normals[low] * (watch.source_keep - heights)[low, None]
     points = _Points(
@@ -214,7 +227,7 @@ def _solve(watch: _Watch, source: _Solid, target: Surface, gap: float) -> tuple[
     welded = first[inverse.ravel()]
     slack = max(0.1 * gap, 1e-6)
     pushed = np.zeros_like(target.verts)
-    best, best_total, left = pushed, np.inf, 0
+    best, best_total, left, limit = pushed, np.inf, 0, 0.0
     for _ in range(_PASSES):
         pushes = _find(watch, source, Surface(target.verts + pushed, target.faces, target.normals), slack)
         # Between two surfaces the pushes can go back and forth and grow, so the best pass wins, not the last.
@@ -222,7 +235,11 @@ def _solve(watch: _Watch, source: _Solid, target: Surface, gap: float) -> tuple[
             best, best_total, left = pushed, pushes.total(), len(pushes.moves)
         if not len(pushes.moves):
             break
+        # A part that flies far away clips no more, so without a limit that pass would win.
+        limit = limit or 1.5 * float(np.linalg.norm(pushes.moves, axis=1).max())
         pushed = pushed + _vertex_moves(pushes, welded)
+        lengths = np.linalg.norm(pushed, axis=1, keepdims=True)
+        pushed = pushed * np.minimum(1.0, limit / np.maximum(lengths, limit))
     return best, left
 
 
@@ -252,9 +269,10 @@ def guard_key(
         key = keys.key_blocks[target_key]
         set_key_coords(key, key_coords(key) + pushed @ np.linalg.inv(world_matrix(target)[0]).T)
     if longest or left:
+        moved = f"moved out by up to {longest:.2f} mm" if longest else "not moved"
         noun = "1 point is" if left == 1 else f"{left} points are"
-        still = f", {noun} still too close" if left else ""
+        still = f", {noun} still closer than the gap or clipping" if left else ""
         op.report(
             {"WARNING" if left else "INFO"},
-            f"Clipping Guard: '{target_key}' on '{target.name}' moved out by up to {longest:.2f} mm{still}",
+            f"Clipping Guard: '{target_key}' on '{target.name}' {moved}{still}",
         )

@@ -616,6 +616,8 @@ _HELP_SECTIONS = """## MOD_SHRINKWRAP Clipping Guard (Optional):
 ## PREFERENCES Advanced Options (Optional):
 ## MOD_MESHDEFORM Surface Deform Parameters:
 • Strength: Overall influence (1.0 = full, 0.5 = half)
+• Cloth far from the body (wide skirt, bra bridge):
+  - Can stretch here. Robust Transfer stretches less
 • Falloff: Interpolation smoothness between faces
   - Lower = smoother interpolation (less artifacts)
   - Default 2.5 works for most cases

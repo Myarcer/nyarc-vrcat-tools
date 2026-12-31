@@ -24,7 +24,7 @@ from bpy.types import (
 
 from ..common import armature_data, nyarc_props
 from .clipping import guard_key
-from .geometry import Ints, has_key, mesh_of
+from .geometry import Ints, base_key_error, has_key, is_base_key, key_coords, mesh_of, set_key_movement
 from .masks import generate_mask, paint_mask, process_islands
 from .props import IslandMode, ShapeKeyProps, guard_gap
 
@@ -293,13 +293,14 @@ def _name_new_key(op: Operator, target: Object, key_name: str, policy: KeyPolicy
     assert keys is not None
     new = keys.key_blocks[-1]
     if policy == "OVERRIDE":
-        # The old key goes only now, so a failed transfer keeps it.
+        # The old key changes only now, so a failed transfer keeps it.
         old = keys.key_blocks.get(key_name)
         if old:
-            new_name = new.name
-            target.shape_key_remove(old)
+            # The old key takes the new shape, so its place in the list, slider range and drivers stay.
+            set_key_movement(target, old, key_coords(new) - key_coords(keys.reference_key))
+            target.shape_key_remove(new)
             op.report({"INFO"}, f"Overriding existing shape key '{key_name}' on '{target.name}'")
-            new = keys.key_blocks[new_name]
+            return key_name
         new.name = key_name
         return key_name
     names = {key.name for key in keys.key_blocks}
@@ -354,6 +355,9 @@ def _missing(
     if policy == "SKIP" and has_key(target, key_name):
         op.report({"INFO"}, f"Skipping '{key_name}' - already exists on '{target.name}'")
         return "SKIPPED"
+    if policy == "OVERRIDE" and is_base_key(target, key_name):
+        op.report({"ERROR"}, base_key_error(target, key_name))
+        return "FAILED"
     return None
 
 

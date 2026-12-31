@@ -9,7 +9,7 @@ from bpy.types import Context, Depsgraph, Object, Operator, Scene
 
 from ..common import OpResult, nyarc_props
 from . import robust
-from .geometry import has_key, mesh_of
+from .geometry import base_key_error, has_key, is_base_key, mesh_of
 from .masks import apply_mask, clear_match_quality, generate_mask, mask_name
 from .props import (
     Editing,
@@ -220,10 +220,9 @@ class MESH_OT_batch_transfer_shape_keys(_KeyFlags, Operator):
                     f"Skipped '{key}' on '{target.name}' ({reason})",
                 )
                 return "SKIPPED"
-            # Robust batch removes the old key first. Surface Deform removes it after the new key exists.
-            keys = mesh_of(target).shape_keys
-            assert keys is not None
-            target.shape_key_remove(keys.key_blocks[key])
+            if is_base_key(target, key):
+                self.report({"ERROR"}, base_key_error(target, key))
+                return "FAILED"
             self.report({"INFO"}, f"Overriding existing shape key '{key}' on '{target.name}'")
         settings = _robust_settings(self, props, source, target, single=False)
         return "DONE" if transfer_robust(self, source, target, key, settings) else "FAILED"
@@ -305,7 +304,7 @@ class MESH_OT_transfer_shape_key_robust(_Undoable, Operator):
         if error or source is None or target is None or key is None:
             return _cancel(self, error or "")
         policy = key_policy(skip=props.shapekey_skip_existing, override=props.shapekey_override_existing)
-        if has_key(target, key) and policy != "OVERRIDE":
+        if has_key(target, key) and (policy != "OVERRIDE" or is_base_key(target, key)):
             return self._existing(policy, target, key)
         settings = _robust_settings(self, props, source, target, single=True)
         done = transfer_robust(self, source, target, key, settings)
@@ -317,6 +316,8 @@ class MESH_OT_transfer_shape_key_robust(_Undoable, Operator):
         if policy == "SKIP":
             self.report({"INFO"}, f"Skipped '{key}' - already exists on {target.name}")
             return {"FINISHED"}
+        if policy == "OVERRIDE":
+            return _cancel(self, base_key_error(target, key))
         message = f"'{key}' already exists on {target.name}. Enable Override to replace it."
         return _cancel(self, message, "WARNING")
 

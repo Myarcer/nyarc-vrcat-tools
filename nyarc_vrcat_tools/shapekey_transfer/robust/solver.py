@@ -14,7 +14,7 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
 from ..clipping import guard_key
-from ..geometry import Floats, Ints, components, directed_edges, mesh_of, set_key_coords, vertex_coords
+from ..geometry import Floats, Ints, components, directed_edges, mesh_of, set_key_movement, vertex_coords
 from ..masks import show_match_quality
 from ..surface import Surface, barycentric, key_displacements, world_matrix, world_surface
 from . import IMPORT_FAILURES
@@ -148,10 +148,7 @@ def _write_key(obj: Object, key_name: str, displacements: Floats) -> None:
     assert mesh.shape_keys is not None
     blocks = mesh.shape_keys.key_blocks
     key = blocks[key_name] if key_name in blocks else obj.shape_key_add(name=key_name, from_mix=False)
-    # The vertex group of a replaced key would scale the new movement down.
-    key.vertex_group = ""
-    local = displacements @ np.linalg.inv(world_matrix(obj)[0]).T
-    set_key_coords(key, vertex_coords(mesh) + local)
+    set_key_movement(obj, key, displacements @ np.linalg.inv(world_matrix(obj)[0]).T)
 
 
 def _correspond(
