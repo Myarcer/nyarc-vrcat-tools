@@ -14,12 +14,14 @@ bl_info = {
 }
 
 # Install of a new version and script reload run this file again in the same Python.
-# Old submodules stay in sys.modules, so remove them to make the imports below load the new code.
+# Old submodules stay in sys.modules and as names in this package. While either is left, the imports below
+# can return the old code.
 if "bpy" in locals():
     import sys
 
     for _name in [name for name in sys.modules if name.startswith(f"{__package__}.")]:
         del sys.modules[_name]
+        globals().pop(_name.removeprefix(f"{__package__}."), None)
 
 from collections.abc import Callable
 

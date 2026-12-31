@@ -143,7 +143,7 @@ When installing a new version, you need to reload the addon for changes to take 
 
 ## System Requirements
 
-- **Blender**: 4.2.1 LTS, 5.2 LTS and 5.3. v0.3.0 was tested on 4.2.1 and 5.2.5. v0.3.1 was tested on 4.2.1 and 5.3.0.
+- **Blender**: 4.2.1 LTS, 5.2 LTS and 5.3. v0.3.0 was tested on 4.2.1 and 5.2.5. v0.3.1 was tested on 4.2.1 and 5.3.0. v0.4.0 was tested on 4.2.1 and 5.3.1.
 - **Blender 5.0 and 5.1**: no test runs for v0.3.0. On 5.1, Robust Transfer did not load its dependencies. Cause was found on 5.2 and fixed there. See [BLENDER_51_SCIPY_ISSUE.md](BLENDER_51_SCIPY_ISSUE.md).
 - **Platform**: Windows, macOS, Linux
 - **Memory**: 4GB RAM minimum, 8GB+ recommended for complex avatars
