@@ -14,6 +14,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * A second run replaces only the bones of the first run. The outfit's own bones stay.
 * Tested on Blender 4.2.1 and 5.3.1 with own test skirts (knife pleats, box pleats, no pleats, dress). Not tested in VRChat.
 
+### Shape Key Transfer
+* feat(shapekey-transfer): new option "Clipping Guard" in Transfer Options, off by default. After a transfer, it moves parts of the target out where the source pokes through. It works with Surface Deform, Robust Transfer and batch. "Gap" sets the smallest distance to keep. Parts that are inside the source at rest stay inside.
+* The Clipping Guard checks one shape key at value 1.0. It does not check combinations of keys, and "Apply Smoothing" after it can bring clipping back. Use a source that has only the part under the target, for example only the tongue. With teeth and lips in the source, a wet layer can follow the wrong part.
+* The Clipping Guard takes about 5 seconds per shape key for a body with 70,000 vertices and clothing with 20,000.
+* fix(shapekey-transfer): Robust Transfer reads small triangles correctly. Before, a triangle with edges of about 1 mm or less, as in teeth, gave the movement of one corner only.
+* fix(shapekey-transfer): a single Robust Transfer with Override removes the vertex group of the replaced key, as batch does. Before, the old group made the new movement smaller.
+
 ## v0.4.0 (2026-12-07)
 
 ### Bone Tools

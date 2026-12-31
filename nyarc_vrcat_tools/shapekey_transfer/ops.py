@@ -16,6 +16,7 @@ from .props import (
     ShapeKeyProps,
     dropdown_and_list,
     edit_state,
+    guard_gap,
     mask_target,
     picked_key,
     redraw_view3d,
@@ -87,6 +88,7 @@ def _robust_settings(
         handle_islands=props.robust_handle_islands,
         # Debug colors show only after a single transfer.
         show_debug=single and props.robust_show_debug,
+        guard_gap=guard_gap(props),
     )
 
 

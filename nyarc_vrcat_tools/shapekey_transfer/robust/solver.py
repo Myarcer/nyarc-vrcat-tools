@@ -13,19 +13,10 @@ from bpy.types import Object, Operator
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
-from ..geometry import (
-    Floats,
-    Ints,
-    components,
-    directed_edges,
-    group_weights,
-    key_coords,
-    mesh_of,
-    read_array,
-    set_key_coords,
-    vertex_coords,
-)
+from ..clipping import guard_key
+from ..geometry import Floats, Ints, components, directed_edges, mesh_of, set_key_coords, vertex_coords
 from ..masks import show_match_quality
+from ..surface import Surface, barycentric, key_displacements, world_matrix, world_surface
 from . import IMPORT_FAILURES
 
 Laplacian = Literal["MESH", "POINT_CLOUD"]
@@ -39,74 +30,12 @@ class RobustSettings:
     smooth_iterations: int
     handle_islands: bool
     show_debug: bool
-
-
-@dataclass(frozen=True)
-class _Surface:
-    """World space vertices, loop triangles and vertex normals of the base mesh, without modifiers."""
-
-    verts: Floats
-    faces: Ints
-    normals: Floats
-
-
-def _world(obj: Object) -> tuple[Floats, Floats]:
-    """3x3 part and translation of the world matrix."""
-    matrix = np.array(obj.matrix_world, dtype=np.float64)
-    return matrix[:3, :3], matrix[:3, 3]
-
-
-def _surface(obj: Object) -> _Surface:
-    # The base mesh has one vertex per shape key point. A Mirror or Subdivision modifier would add vertices.
-    mesh = mesh_of(obj)
-    mesh.calc_loop_triangles()
-    rotation, offset = _world(obj)
-    verts = vertex_coords(mesh) @ rotation.T + offset
-    faces = read_array(mesh.loop_triangles, "vertices", 3, np.int32).astype(np.int64)
-    # Each corner adds its normal once per triangle it belongs to.
-    corners = read_array(mesh.loop_triangles, "loops", 3, np.int32).ravel()
-    corner_verts = read_array(mesh.loops, "vertex_index", 1, np.int32)[:, 0]
-    corner_normals = read_array(mesh.corner_normals, "vector", 3, np.float32).astype(np.float64)
-    normals = np.zeros_like(verts)
-    np.add.at(normals, corner_verts[corners], corner_normals[corners] @ rotation.T)
-    lengths = np.linalg.norm(normals, axis=1, keepdims=True)
-    return _Surface(verts, faces, normals / np.where(lengths == 0, 1.0, lengths))
-
-
-def _source_displacements(obj: Object, key_name: str) -> Floats | None:
-    """World space displacement of each source vertex, or None when the key is missing."""
-    keys = mesh_of(obj).shape_keys
-    if keys is None or key_name not in keys.key_blocks:
-        return None
-    key = keys.key_blocks[key_name]
-    # Blender moves a vertex by (key - relative key) * vertex group weight, so the transfer takes that delta.
-    local = key_coords(key) - key_coords(key.relative_key)
-    if key.vertex_group in obj.vertex_groups:
-        local *= group_weights(obj, obj.vertex_groups[key.vertex_group].index)[:, None]
-    return local @ _world(obj)[0].T
-
-
-def _barycentric(points: Floats, corners: Floats) -> Floats:
-    """Weights of the 3 corners (K, 3, 3) for points (K, 3) on or near each triangle."""
-    edge0, edge1 = corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]
-    to_point = points - corners[:, 0]
-    d00, d01, d11 = (edge0 * edge0).sum(1), (edge0 * edge1).sum(1), (edge1 * edge1).sum(1)
-    d20, d21 = (to_point * edge0).sum(1), (to_point * edge1).sum(1)
-    denom = d00 * d11 - d01 * d01
-    flat = np.abs(denom) < 1e-12
-    inverse = 1.0 / np.where(flat, 1.0, denom)
-    u = (d11 * d20 - d01 * d21) * inverse
-    v = (d00 * d21 - d01 * d20) * inverse
-    weights = np.clip(np.stack([1.0 - u - v, u, v], axis=1), 0.0, 1.0)
-    total = weights.sum(1, keepdims=True)
-    weights = np.where(total > 0, weights / np.where(total > 0, total, 1.0), weights)
-    # A degenerate triangle takes all from its first corner.
-    weights[flat] = [1.0, 0.0, 0.0]
-    return weights
+    # Smallest distance that the Clipping Guard keeps, None when the guard is off.
+    guard_gap: float | None
 
 
 def _match(
-    source: _Surface, displacements: Floats, target: _Surface, settings: RobustSettings
+    source: Surface, displacements: Floats, target: Surface, settings: RobustSettings
 ) -> tuple[Ints, Floats, Floats]:
     """Target vertices close to the source surface, their displacements and their distances."""
     # Stubs type FromPolygons as returning None, so the tree is Any here.
@@ -121,7 +50,7 @@ def _match(
             faces[index], points[index], distances[index] = face, location, distance
     found = faces >= 0
     corners = source.faces[faces[found]]
-    weights = _barycentric(points[found], source.verts[corners])[:, :, None]
+    weights = barycentric(points[found], source.verts[corners])[:, :, None]
     moved, normals = np.zeros((count, 3)), np.zeros((count, 3))
     moved[found] = (weights * displacements[corners]).sum(1)
     normals[found] = (weights * source.normals[corners]).sum(1)
@@ -137,7 +66,7 @@ def _triangle_pairs(faces: Ints) -> Ints:
     return faces[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2)
 
 
-def _has_poor_island(op: Operator, target: _Surface, matched: Ints) -> bool:
+def _has_poor_island(op: Operator, target: Surface, matched: Ints) -> bool:
     """Report each mesh island with less than 10 % matched vertices. True when one exists."""
     op.report({"INFO"}, "\n=== STAGE 1.5: MESH ISLAND HANDLING ===")
     labels = components(len(target.verts), _triangle_pairs(target.faces))
@@ -154,7 +83,7 @@ def _has_poor_island(op: Operator, target: _Surface, matched: Ints) -> bool:
     return bool(poor.any())
 
 
-def _laplacian(op: Operator, target: _Surface, kind: Laplacian) -> tuple[Any, Any]:
+def _laplacian(op: Operator, target: Surface, kind: Laplacian) -> tuple[Any, Any]:
     """Laplacian and mass matrix of the target."""
     library = importlib.import_module("robust_laplacian")
     # A mesh without faces has no mesh Laplacian, so it takes the point cloud one.
@@ -166,7 +95,7 @@ def _laplacian(op: Operator, target: _Surface, kind: Laplacian) -> tuple[Any, An
     return library.point_cloud_laplacian(target.verts)
 
 
-def _inpaint(op: Operator, target: _Surface, matched: Ints, known: Floats, kind: Laplacian) -> Floats | None:
+def _inpaint(op: Operator, target: Surface, matched: Ints, known: Floats, kind: Laplacian) -> Floats | None:
     """Displacement of each target vertex, None after an error report.
 
     Known ones stay, the rest minimize x^T Q x with Q = L^T M^-1 L.
@@ -195,7 +124,7 @@ def _inpaint(op: Operator, target: _Surface, matched: Ints, known: Floats, kind:
     return result
 
 
-def _post_smooth(target: _Surface, displacements: Floats, matched: Ints, iterations: int) -> Floats:
+def _post_smooth(target: Surface, displacements: Floats, matched: Ints, iterations: int) -> Floats:
     """Average each unmatched vertex over its neighbors, weighted by 1 / (1 + edge length)."""
     edges = directed_edges(_triangle_pairs(target.faces))
     starts = np.searchsorted(edges[:, 0], np.arange(len(target.verts) + 1))
@@ -219,24 +148,26 @@ def _write_key(obj: Object, key_name: str, displacements: Floats) -> None:
     assert mesh.shape_keys is not None
     blocks = mesh.shape_keys.key_blocks
     key = blocks[key_name] if key_name in blocks else obj.shape_key_add(name=key_name, from_mix=False)
-    local = displacements @ np.linalg.inv(_world(obj)[0]).T
+    # The vertex group of a replaced key would scale the new movement down.
+    key.vertex_group = ""
+    local = displacements @ np.linalg.inv(world_matrix(obj)[0]).T
     set_key_coords(key, vertex_coords(mesh) + local)
 
 
 def _correspond(
     op: Operator, source: Object, target: Object, key_name: str, settings: RobustSettings
-) -> tuple[_Surface, Ints, Floats] | None:
+) -> tuple[Surface, Ints, Floats] | None:
     """Stage 1: target surface, matched target vertices and their displacements. None on failure."""
     op.report({"INFO"}, "=== STAGE 1: GEOMETRIC CORRESPONDENCE ===")
     op.report({"INFO"}, f"Extracting shape key '{key_name}' from {source.name}...")
-    displacements = _source_displacements(source, key_name)
+    displacements = key_displacements(source, key_name)
     if displacements is None:
         op.report({"ERROR"}, f"Failed to extract shape key '{key_name}'")
         return None
     op.report({"INFO"}, "Loading mesh geometry...")
-    surface = _surface(target)
+    surface = world_surface(target)
     op.report({"INFO"}, "Computing geometric correspondence...")
-    matched, known, distances = _match(_surface(source), displacements, surface, settings)
+    matched, known, distances = _match(world_surface(source), displacements, surface, settings)
     share = 100.0 * len(matched) / len(surface.verts)
     op.report({"INFO"}, f"Matched {len(matched)}/{len(surface.verts)} vertices ({share:.1f}%)")
     if not len(matched):
@@ -274,13 +205,14 @@ def transfer_robust(
         displacements = _post_smooth(surface, displacements, matched, settings.smooth_iterations)
     op.report({"INFO"}, f"Applying shape key to {target.name}...")
     _write_key(target, key_name, displacements)
+    guard_key(op, (source, key_name), (target, key_name), settings.guard_gap)
     op.report({"INFO"}, "Robust transfer complete!")
     return True
 
 
 def _evaluated_verts(obj: Object) -> Floats:
     evaluated = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
-    rotation, offset = _world(obj)
+    rotation, offset = world_matrix(obj)
     verts = vertex_coords(evaluated.to_mesh()) @ rotation.T + offset
     evaluated.to_mesh_clear()
     return verts

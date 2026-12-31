@@ -160,6 +160,10 @@ def _draw_options(layout: UILayout, props: ShapeKeyProps, *, multi: bool) -> Non
         )
     else:
         _existing_flags(box.column(), props, "Both enabled")
+    guard = box.row(align=True)
+    guard.prop(props, "shapekey_clipping_guard", text="Clipping Guard")
+    if props.shapekey_clipping_guard:
+        guard.prop(props, "shapekey_clipping_gap", text="Gap")
     _draw_method(layout, props, multi=multi)
 
 
@@ -601,7 +605,15 @@ _HELP_INTRO = {
 • Click 'Batch Transfer Shape Keys'""",
 }
 # A line "## ICON Title" is a section title with its icon. A line "--" is a small gap.
-_HELP_SECTIONS = """## PREFERENCES Advanced Options (Optional):
+_HELP_SECTIONS = """## MOD_SHRINKWRAP Clipping Guard (Optional):
+• Moves the target out where the source pokes through
+• Works with both transfer methods, at key value 1.0
+• Parts inside the source at rest stay inside
+• Gap: Smallest distance to keep
+• Best source: only the part under the target
+  - Example: only the tongue, without teeth and lips
+--
+## PREFERENCES Advanced Options (Optional):
 ## MOD_MESHDEFORM Surface Deform Parameters:
 • Strength: Overall influence (1.0 = full, 0.5 = half)
 • Falloff: Interpolation smoothness between faces

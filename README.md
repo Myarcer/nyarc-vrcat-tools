@@ -30,6 +30,7 @@ Shape key transfer system with real-time sync:
   - Visual debug mode with color-coded vertex match quality
   - Auto-tune to find the best distance threshold automatically
 - **Surface Deform Transfer**: Uses Blender's Surface Deform modifier for accurate transfer
+- **Clipping Guard**: Optional. Moves the target out where the source pokes through after a transfer
 - **Live Sync**: Real-time shape key value sync between source and target
 - **Batch Transfer**: Transfer to multiple targets at once (Multi-Target Mode, on by default)
 - **Mesh Prep**: Checks mesh compatibility and sets up Surface Deform automatically

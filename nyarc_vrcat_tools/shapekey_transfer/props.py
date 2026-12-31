@@ -243,6 +243,8 @@ class ShapeKeyProps:
         robust_smooth_iterations: int
         robust_show_debug: bool
         robust_handle_islands: bool
+        shapekey_clipping_guard: bool
+        shapekey_clipping_gap: float
     else:
         shapekey_source_object: bpy.props.PointerProperty(
             name="Source Mesh",
@@ -587,6 +589,26 @@ class ShapeKeyProps:
             ),
             default=True,
         )
+        shapekey_clipping_guard: bpy.props.BoolProperty(
+            name="Clipping Guard",
+            description=(
+                "After a transfer, move parts of the target out where the source pokes through. Parts that "
+                "are inside the source at rest stay inside"
+            ),
+            default=False,
+        )
+        shapekey_clipping_gap: bpy.props.FloatProperty(
+            name="Gap",
+            description=(
+                "Smallest distance that the Clipping Guard keeps between target and source. A part that is "
+                "closer at rest keeps its own distance"
+            ),
+            default=0.0005,
+            min=0.0,
+            max=0.01,
+            precision=4,
+            subtype="DISTANCE",
+        )
 
     def get_shape_keys(self, context: Context) -> list[tuple[str, str, str]]:
         """Items of the shape key dropdown: each key of the source except Basis."""
@@ -652,6 +674,11 @@ def mask_target(props: ShapeKeyProps, context: Context) -> Object | None:
     """Target dropdown, else active mesh. The mask tools work on the mesh in Weight Paint."""
     active = context.active_object
     return props.shapekey_target_object or (active if active and active.type == "MESH" else None)
+
+
+def guard_gap(props: ShapeKeyProps) -> float | None:
+    """Smallest distance that the Clipping Guard keeps, None when the guard is off."""
+    return props.shapekey_clipping_gap if props.shapekey_clipping_guard else None
 
 
 def picked_key(props: ShapeKeyProps) -> str | None:

@@ -1,9 +1,10 @@
 # Surface Deform transfer: bind a Surface Deform modifier on the target to the source,
 # then apply it as a shape key. Every temporary change to the scene goes back at the end.
 
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING, Literal
 
 import bmesh
@@ -22,9 +23,10 @@ from bpy.types import (
 )
 
 from ..common import armature_data, nyarc_props
+from .clipping import guard_key
 from .geometry import Ints, has_key, mesh_of
 from .masks import generate_mask, paint_mask, process_islands
-from .props import IslandMode, ShapeKeyProps
+from .props import IslandMode, ShapeKeyProps, guard_gap
 
 if TYPE_CHECKING:
     from bpy.stub_internal.rna_enums import ObjectModeItems
@@ -53,6 +55,8 @@ class SurfaceDeformSettings:
     blur: int
     island_mode: IslandMode
     island_threshold: float
+    # Smallest distance that the Clipping Guard keeps, None when the guard is off.
+    guard_gap: float | None
 
 
 def key_policy(*, skip: bool, override: bool) -> KeyPolicy:
@@ -70,6 +74,7 @@ def surface_deform_settings(props: ShapeKeyProps, policy: KeyPolicy) -> SurfaceD
         blur=props.shapekey_blur_iterations if props.shapekey_auto_blur_mask else 0,
         island_mode=props.shapekey_partial_island_mode,
         island_threshold=props.shapekey_partial_island_threshold,
+        guard_gap=guard_gap(props),
     )
 
 
@@ -309,9 +314,9 @@ def _name_new_key(op: Operator, target: Object, key_name: str, policy: KeyPolicy
 
 
 def _after_apply(
-    op: Operator, target: Object, key_name: str, settings: SurfaceDeformSettings
+    op: Operator, target: Object, key_name: str, settings: SurfaceDeformSettings, guard: Callable[[], None]
 ) -> TransferResult:
-    """Partial islands and smoothing mask on the new key."""
+    """Partial islands, Clipping Guard and smoothing mask on the new key."""
     averaged: Ints | None = None
     if settings.island_mode != "NONE":
         exclude = settings.island_mode == "EXCLUDE"
@@ -319,6 +324,7 @@ def _after_apply(
         count, averaged = process_islands(target, key_name, settings.island_mode, settings.island_threshold)
         if count > 0:
             op.report({"INFO"}, f"{'Excluded' if exclude else 'Averaged'} {count} partially moved islands")
+    guard()
     if not settings.smooth_boundary:
         return "DONE"
     op.report({"INFO"}, f"Generating smoothing mask for '{key_name}'...")
@@ -369,7 +375,9 @@ def transfer_surface_deform(
                 _bind(op, view_layer, modifier, target) and _apply(op, view_layer, source, target, key_name)
             ):
                 return "FAILED"
-            return _after_apply(op, target, _name_new_key(op, target, key_name, settings.policy), settings)
+            final = _name_new_key(op, target, key_name, settings.policy)
+            guard = partial(guard_key, op, (source, key_name), (target, final), settings.guard_gap)
+            return _after_apply(op, target, final, settings, guard)
         finally:
             # A failed bind or apply leaves the modifier on the target.
             if name in target.modifiers:
